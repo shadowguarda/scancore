@@ -280,21 +280,43 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           HOST_QT=$(dirname "$QT_ROOT_DIR")/gcc_64
+          KEYSTORE_PATH=""
+          KEYSTORE_ALIAS=""
+          KEYSTORE_PASS=""
+          trap 'rm -f "$RUNNER_TEMP/scancore.jks" "$RUNNER_TEMP/scancore-test.jks"' EXIT
           SIGN_FLAG=OFF
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ "$BUILD_TYPE" = "Release" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/scancore.jks"
-            export QT_ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/scancore.jks"
-            export QT_ANDROID_KEYSTORE_ALIAS=scancore
-            export QT_ANDROID_KEYSTORE_STORE_PASS="$KEYSTORE_PASSWORD"
-            export QT_ANDROID_KEYSTORE_KEY_PASS="$KEYSTORE_PASSWORD"
+            KEYSTORE_PATH="$RUNNER_TEMP/scancore.jks"
+            KEYSTORE_ALIAS=scancore
+            KEYSTORE_PASS="$KEYSTORE_PASSWORD"
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+            export QT_ANDROID_KEYSTORE_PATH="$KEYSTORE_PATH"
+            export QT_ANDROID_KEYSTORE_ALIAS="$KEYSTORE_ALIAS"
+            export QT_ANDROID_KEYSTORE_STORE_PASS="$KEYSTORE_PASS"
+            export QT_ANDROID_KEYSTORE_KEY_PASS="$KEYSTORE_PASS"
             SIGN_FLAG=ON
-            echo "SIGN_MODE=signed" >> "$GITHUB_ENV"
+            SIGN_MODE=signed
+            echo "SIGN_MODE=$SIGN_MODE" >> "$GITHUB_ENV"
           elif [ "$BUILD_TYPE" = "Debug" ]; then
             echo "::warning::Building Debug APK for android-${{ matrix.name }} (debug-signed)."
-            echo "SIGN_MODE=debug" >> "$GITHUB_ENV"
+            SIGN_MODE=debug
+            echo "SIGN_MODE=$SIGN_MODE" >> "$GITHUB_ENV"
           else
-            echo "::warning::ANDROID_KEYSTORE_BASE64/PASSWORD not set; building unsigned Release APK for android-${{ matrix.name }}."
-            echo "SIGN_MODE=unsigned" >> "$GITHUB_ENV"
+            echo "::warning::ANDROID_KEYSTORE_BASE64/PASSWORD not set; generating ephemeral test keystore so the Release APK is installable on Android."
+            KEYSTORE_PATH="$RUNNER_TEMP/scancore-test.jks"
+            KEYSTORE_ALIAS=scancore-test
+            KEYSTORE_PASS=android
+            keytool -genkeypair -v -keystore "$KEYSTORE_PATH" -alias "$KEYSTORE_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KEYSTORE_PASS" -keypass "$KEYSTORE_PASS" \
+              -dname "CN=SCANCORE Fork Test,O=SCANCORE,C=US"
+            export QT_ANDROID_KEYSTORE_PATH="$KEYSTORE_PATH"
+            export QT_ANDROID_KEYSTORE_ALIAS="$KEYSTORE_ALIAS"
+            export QT_ANDROID_KEYSTORE_STORE_PASS="$KEYSTORE_PASS"
+            export QT_ANDROID_KEYSTORE_KEY_PASS="$KEYSTORE_PASS"
+            SIGN_FLAG=ON
+            SIGN_MODE=test-signed
+            echo "SIGN_MODE=$SIGN_MODE" >> "$GITHUB_ENV"
           fi
 
           sh "$QT_ROOT_DIR/bin/qt-cmake" -S . -B build -G Ninja -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
@@ -316,16 +338,33 @@ jobs:
           if [ "$BUILD_TYPE" = "Debug" ]; then
             APK=$(find build/src/android-build/build/outputs/apk/debug -name '*.apk' | head -1)
             OUT="dist/SCANCORE-$VERSION-android-${{ matrix.name }}-debug.apk"
-          elif [ "$SIGN_FLAG" = "ON" ]; then
+          elif [ "$SIGN_MODE" = "signed" ]; then
             APK="build/src/android-build/build/outputs/apk/release/android-build-release-signed.apk"
+            [ -f "$APK" ] || APK=$(find build/src/android-build/build/outputs/apk/release -name '*.apk' | head -1)
             OUT="dist/SCANCORE-$VERSION-android-${{ matrix.name }}.apk"
           else
-            APK=$(find build/src/android-build/build/outputs/apk/release -name '*.apk' | head -1)
-            OUT="dist/SCANCORE-$VERSION-android-${{ matrix.name }}-unsigned.apk"
+            APK="build/src/android-build/build/outputs/apk/release/android-build-release-signed.apk"
+            [ -f "$APK" ] || APK=$(find build/src/android-build/build/outputs/apk/release -name '*.apk' | head -1)
+            OUT="dist/SCANCORE-$VERSION-android-${{ matrix.name }}-test-signed.apk"
           fi
           [ -n "$APK" ] && [ -f "$APK" ] || { echo "::error::No APK produced for android-${{ matrix.name }}."; exit 1; }
           cp "$APK" "$OUT"
-          rm -f "$RUNNER_TEMP/scancore.jks"
+
+          APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          ZIPALIGN="$ANDROID_HOME/build-tools/37.0.0/zipalign"
+          if ! "$APKSIGNER" verify "$OUT" >/dev/null 2>&1; then
+            if [ -n "$KEYSTORE_PATH" ] && [ -f "$KEYSTORE_PATH" ]; then
+              echo "::warning::Output APK was not yet signed by Gradle; running zipalign + apksigner."
+              "$ZIPALIGN" -f -p 4 "$OUT" "$OUT.aligned"
+              mv "$OUT.aligned" "$OUT"
+              "$APKSIGNER" sign --ks "$KEYSTORE_PATH" --ks-key-alias "$KEYSTORE_ALIAS" \
+                --ks-pass "pass:$KEYSTORE_PASS" --key-pass "pass:$KEYSTORE_PASS" "$OUT"
+            else
+              echo "::error::APK is unsigned and no keystore is available."
+              exit 1
+            fi
+          fi
+          "$APKSIGNER" verify --print-certs "$OUT"
           ls -lh dist
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
