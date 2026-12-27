@@ -142,9 +142,9 @@ android {
     if (project.hasProperty('scancoreTestDebug')) buildTypes { release { debuggable true } }
 
     defaultConfig {
-        // A test copy that installs beside the real app and never touches its
-        // data: ORG_GRADLE_PROJECT_scancoreTestId=com.mediumdev.scancore.test
-        if (project.hasProperty('scancoreTestId')) applicationId project.property('scancoreTestId')
+        // Default fork applicationId so it installs separately from upstream
+        // com.mediumdev.scancore (still overridable via scancoreTestId).
+        applicationId project.hasProperty('scancoreTestId') ? project.property('scancoreTestId') : 'com.shadowguarda.scancore'
         resConfig "en"
         minSdkVersion qtMinSdkVersion
         targetSdkVersion qtTargetSdkVersion

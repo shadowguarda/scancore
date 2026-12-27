@@ -1014,7 +1014,7 @@ QList<std::pair<quintptr, quintptr>> packageCode() {
     const auto lines = maps.readAll().split('\n');
     for (const auto &line : lines) {
         // 7f…-7f… r-xp 00000000 fe:2c 1234   /data/app/…/base.apk
-        if (!line.contains(" /data/app/") || !line.contains("/com.mediumdev.scancore"))
+        if (!line.contains(" /data/app/") || (!line.contains("/com.mediumdev.scancore") && !line.contains("/com.shadowguarda.scancore")))
             continue;
         const auto dash = line.indexOf('-');
         const auto space = line.indexOf(' ');
