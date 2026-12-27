@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic
 import Scancore
 
 SettingsPane {
@@ -272,6 +273,157 @@ SettingsPane {
     }
 
     SettingsGroup {
+        title: qsTr("Saved layouts")
+        note: qsTr("Save multiple Home arrangements or share them as JSON.")
+
+        SettingRow {
+            iconName: "layout-grid"
+            title: qsTr("Quick presets")
+            Row {
+                spacing: 6
+                ScButton {
+                    text: qsTr("Balanced")
+                    compact: true
+                    variant: "ghost"
+                    onClicked: {
+                        PageLayout.reset("home")
+                        Router.toast(qsTr("Applied Balanced layout"), "success")
+                    }
+                }
+                ScButton {
+                    text: qsTr("Compact grid")
+                    compact: true
+                    variant: "ghost"
+                    onClicked: {
+                        PageLayout.save("home", {
+                            look: {
+                                continue: { style: "grid", size: "small", columns: 3, spacing: "compact" },
+                                updates: { style: "grid", size: "small", columns: 3, spacing: "compact" },
+                                comics: { style: "grid", size: "small", columns: 3, spacing: "compact" },
+                                novels: { style: "grid", size: "small", columns: 3, spacing: "compact" },
+                                anime: { style: "grid", size: "small", columns: 3, spacing: "compact" }
+                            }
+                        })
+                        Router.toast(qsTr("Applied Compact grid layout"), "success")
+                    }
+                }
+                ScButton {
+                    text: qsTr("Showcase")
+                    compact: true
+                    variant: "ghost"
+                    onClicked: {
+                        PageLayout.save("home", {
+                            look: {
+                                continue: { style: "tiles", size: "large", spacing: "spacious", background: "tonal" },
+                                comics: { style: "row", size: "large", spacing: "spacious", background: "tonal" },
+                                novels: { style: "row", size: "large", spacing: "spacious" },
+                                anime: { style: "row", size: "large", spacing: "spacious", coverShape: "wide" }
+                            }
+                        })
+                        Router.toast(qsTr("Applied Showcase layout"), "success")
+                    }
+                }
+            }
+        }
+
+        SettingRow {
+            iconName: "bookmark"
+            title: qsTr("Save current layout")
+            Row {
+                spacing: 8
+                InlineField {
+                    id: layoutNameField
+                    width: Theme.compact ? Math.max(100, pane.width - 210) : 160
+                    maximumLength: 40
+                    placeholderText: qsTr("Layout name")
+                    onAccepted: {
+                        if (PageLayout.saveNamedLayout("home", text)) {
+                            Router.toast(qsTr("Saved layout “%1”").arg(text.trim()), "success")
+                            text = ""
+                        }
+                    }
+                }
+                ScButton {
+                    text: qsTr("Save")
+                    compact: true
+                    enabled: layoutNameField.text.trim().length > 0
+                    onClicked: {
+                        const name = layoutNameField.text.trim()
+                        if (PageLayout.saveNamedLayout("home", name)) {
+                            Router.toast(qsTr("Saved layout “%1”").arg(name), "success")
+                            layoutNameField.text = ""
+                        }
+                    }
+                }
+            }
+        }
+
+        Repeater {
+            model: (PageLayout.revision, PageLayout.savedLayouts("home"))
+            SettingRow {
+                required property var modelData
+                iconName: "layout-template"
+                title: modelData.name
+                description: qsTr("Saved Home layout")
+                Row {
+                    spacing: 6
+                    ScButton {
+                        text: qsTr("Apply")
+                        compact: true
+                        variant: "ghost"
+                        onClicked: {
+                            if (PageLayout.applyNamedLayout("home", modelData.name))
+                                Router.toast(qsTr("Applied “%1”").arg(modelData.name), "success")
+                        }
+                    }
+                    ScButton {
+                        text: qsTr("Update")
+                        compact: true
+                        variant: "ghost"
+                        onClicked: {
+                            PageLayout.saveNamedLayout("home", modelData.name)
+                            Router.toast(qsTr("Updated “%1”").arg(modelData.name), "success")
+                        }
+                    }
+                    ScButton {
+                        text: qsTr("Delete")
+                        compact: true
+                        variant: "ghost"
+                        onClicked: {
+                            PageLayout.deleteNamedLayout("home", modelData.name)
+                            Router.toast(qsTr("Deleted “%1”").arg(modelData.name), "info")
+                        }
+                    }
+                }
+            }
+        }
+
+        SettingRow {
+            iconName: "share"
+            title: qsTr("Export or import")
+            description: qsTr("Copy your Home layout as JSON or paste a shared layout.")
+            Row {
+                spacing: 8
+                ScButton {
+                    text: qsTr("Copy JSON")
+                    compact: true
+                    variant: "ghost"
+                    onClicked: {
+                        App.copy(PageLayout.exportLayout("home"))
+                        Router.toast(qsTr("Home layout copied as JSON"), "success")
+                    }
+                }
+                ScButton {
+                    text: qsTr("Import…")
+                    compact: true
+                    variant: "ghost"
+                    onClicked: { importLayoutField.text = ""; importLayoutDialog.open() }
+                }
+            }
+        }
+    }
+
+    SettingsGroup {
         title: qsTr("Reset")
         SettingRow {
             iconName: "rotate-ccw"
@@ -291,6 +443,90 @@ SettingsPane {
                 text: qsTr("Reset all")
                 variant: "ghost"
                 onClicked: resetAllLayoutsDialog.open()
+            }
+        }
+    }
+
+    Dialog {
+        id: importLayoutDialog
+        parent: Overlay.overlay
+        x: Math.round(((parent ? parent.width : 420) - width) / 2)
+        y: Keyboard.dialogY(parent, height)
+        width: Math.min(460, (parent ? parent.width : 460) - 32)
+        modal: true
+        focus: true
+        padding: 24
+        title: ""
+        Overlay.modal: Rectangle { color: Theme.overlay }
+        onOpened: importLayoutField.forceActiveFocus()
+
+        background: SurfacePanel {
+            radius: Theme.radiusXl
+            fill: Theme.surface
+            border.width: 1
+            border.color: Theme.borderStrong
+        }
+
+        contentItem: Column {
+            spacing: 14
+            Text {
+                width: parent.width
+                text: qsTr("Import Home layout")
+                color: Theme.text
+                font.family: Theme.fontDisplay
+                font.pixelSize: Theme.textLg
+                font.weight: Font.DemiBold
+            }
+            Text {
+                width: parent.width
+                text: qsTr("Paste exported Home layout JSON below. Only safe layout properties are kept.")
+                color: Theme.textMuted
+                font.family: Theme.fontSans
+                font.pixelSize: Theme.textSm
+                wrapMode: Text.Wrap
+            }
+            ScrollView {
+                width: parent.width
+                height: 140
+                clip: true
+                background: Rectangle {
+                    radius: Theme.radiusMd
+                    color: Theme.surface2
+                    border.width: 1
+                    border.color: importLayoutField.activeFocus ? Theme.accent : Theme.border
+                }
+                TextArea {
+                    id: importLayoutField
+                    placeholderText: "{\"version\":1,\"page\":\"home\",\"layout\":{}}"
+                    placeholderTextColor: Theme.textFaint
+                    color: Theme.text
+                    font.family: Theme.fontMono
+                    font.pixelSize: Theme.textXs
+                    wrapMode: TextEdit.WrapAnywhere
+                    selectByMouse: true
+                    padding: 10
+                    background: null
+                }
+            }
+            DialogActions {
+                ScButton {
+                    text: qsTr("Cancel")
+                    onClicked: importLayoutDialog.close()
+                }
+                ScButton {
+                    text: qsTr("Import")
+                    variant: "primary"
+                    enabled: importLayoutField.text.trim().length > 0
+                    onClicked: {
+                        const res = PageLayout.importLayout("home", importLayoutField.text)
+                        if (res.ok) {
+                            Router.toast(qsTr("Home layout imported"), "success")
+                            importLayoutDialog.close()
+                        } else {
+                            Router.toast(res.error, "error")
+                        }
+                    }
+                }
             }
         }
     }
