@@ -8,6 +8,12 @@ Item {
     id: root
     property string section
 
+    Rectangle {
+        anchors.fill: parent
+        visible: !Theme.layered && !Theme.glass && !Customize.translucentWindow
+        color: Theme.base
+    }
+
     readonly property string title: ({ comics: qsTr("Comics"), novels: qsTr("Novels"), anime: qsTranslate("ShowsPage", "Shows"),
         music: qsTr("Music"), library: qsTr("Library"), history: qsTr("History"), activity: qsTr("Activity"),
         feed: qsTr("Feed"), latest: qsTr("Latest"), downloads: qsTr("Downloads"), settings: qsTr("Settings") })[section] || ""

@@ -1001,7 +1001,7 @@ ApplicationWindow {
             layer.enabled: Theme.glass
             layer.textureSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio))
             Component.onCompleted: GlassScene.backdrop = glassStage
-            Rectangle { anchors.fill: parent; visible: Theme.glass; color: Theme.base }
+            Rectangle { anchors.fill: parent; visible: Theme.glass || (!Theme.layered && !Customize.translucentWindow); color: Theme.base }
             GlassWallpaper {
                 id: glassWall
                 anchors.fill: parent

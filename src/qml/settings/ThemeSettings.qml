@@ -652,7 +652,7 @@ SettingsPane {
     }
 
     SettingsGroup {
-        visible: pane.custom
+        visible: !Theme.eink
         title: qsTr("Background")
         note: qsTr("Up to 40 MB")
 
@@ -729,6 +729,17 @@ SettingsPane {
             Level {
                 value: Theme.clamp(Number(Theme.customTheme.backgroundBlur), 0, 1, 0)
                 onMoved: (v) => pane.update({ backgroundBlur: Math.round(v * 100) / 100 })
+            }
+        }
+        SettingRow {
+            visible: !pane.custom && Theme.backgroundSource.length > 0
+            title: qsTr("Card opacity")
+            description: qsTr("Lower values show more of the background picture.")
+            Level {
+                value: Theme.clamp(Number(Theme.customTheme.panelOpacity), 0.2, 1, 0.85)
+                from: 0.2
+                to: 1
+                onMoved: (v) => pane.update({ panelOpacity: Math.round(v * 100) / 100 })
             }
         }
     }

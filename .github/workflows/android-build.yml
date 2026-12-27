@@ -1,0 +1,183 @@
+name: Android Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: Build type (Release or Debug)
+        required: false
+        type: choice
+        options: [Release, Debug]
+        default: Release
+      publish_release:
+        description: Publish APK as a GitHub pre-release
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  ANDROID_QT_VERSION: 6.12.1
+
+jobs:
+  build-android:
+    name: Android arm64 APK (${{ inputs.build_type || 'Release' }})
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Version & tag
+        id: meta
+        run: |
+          VERSION=$(sed -nE '/^project\(/,/\)/ s/^[[:space:]]*VERSION[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt | head -1)
+          SHORTSHA=$(git rev-parse --short=7 HEAD)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VERSION}-${SHORTSHA}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK & NDK
+        run: |
+          tools/ci/apt-install.sh ninja-build
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "ndk;27.2.12479018" "platforms;android-37.0" "build-tools;37.0.0" > /dev/null
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Qt (host)
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: ${{ env.ANDROID_QT_VERSION }}
+          cache: true
+
+      - name: Qt (Android arm64)
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: ${{ env.ANDROID_QT_VERSION }}
+          host: all_os
+          target: android
+          arch: android_arm64_v8a
+          modules: qtwebview qtimageformats qtwebchannel qtpositioning
+          cache: true
+
+      - name: libmpv cache
+        id: libmpv
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/libmpv/android-arm64
+          key: libmpv-android-arm64-${{ hashFiles('tools/libmpv/build.sh') }}
+
+      - name: Build libmpv
+        if: steps.libmpv.outputs.cache-hit != 'true'
+        run: |
+          tools/ci/apt-install.sh nasm gperf python3-jinja2
+          pipx install meson
+          tools/libmpv/build.sh android-arm64
+
+      - name: Compiler cache
+        uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
+        with:
+          key: bnr-Android-arm64-${{ inputs.build_type || 'Release' }}
+          max-size: 500M
+
+      - name: Gradle cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: gradle-android-${{ hashFiles('host/**/*.kts', 'host/gradle/**', 'host/gradle.properties', 'packaging/android/build.gradle') }}
+          restore-keys: gradle-android-
+
+      - name: Build & sign APK
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          BUILD_TYPE: ${{ inputs.build_type || 'Release' }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          HOST_QT=$(dirname "$QT_ROOT_DIR")/gcc_64
+          KEYSTORE_PATH=""
+          KEYSTORE_ALIAS=""
+          KEYSTORE_PASS=""
+          trap 'rm -f "$RUNNER_TEMP/scancore.jks" "$RUNNER_TEMP/scancore-test.jks"' EXIT
+
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ "$BUILD_TYPE" = "Release" ]; then
+            KEYSTORE_PATH="$RUNNER_TEMP/scancore.jks"
+            KEYSTORE_ALIAS=scancore
+            KEYSTORE_PASS="$KEYSTORE_PASSWORD"
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+            SIGN_FLAG=ON
+            SUFFIX=""
+          elif [ "$BUILD_TYPE" = "Debug" ]; then
+            SIGN_FLAG=OFF
+            SUFFIX="-debug"
+          else
+            KEYSTORE_PATH="$RUNNER_TEMP/scancore-test.jks"
+            KEYSTORE_ALIAS=scancore-test
+            KEYSTORE_PASS=android
+            keytool -genkeypair -keystore "$KEYSTORE_PATH" -alias "$KEYSTORE_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KEYSTORE_PASS" -keypass "$KEYSTORE_PASS" \
+              -dname "CN=SCANCORE Fork Test,O=SCANCORE,C=US"
+            SIGN_FLAG=ON
+            SUFFIX="-test-signed"
+          fi
+
+          if [ "$SIGN_FLAG" = "ON" ]; then
+            export QT_ANDROID_KEYSTORE_PATH="$KEYSTORE_PATH"
+            export QT_ANDROID_KEYSTORE_ALIAS="$KEYSTORE_ALIAS"
+            export QT_ANDROID_KEYSTORE_STORE_PASS="$KEYSTORE_PASS"
+            export QT_ANDROID_KEYSTORE_KEY_PASS="$KEYSTORE_PASS"
+          fi
+
+          sh "$QT_ROOT_DIR/bin/qt-cmake" -S . -B build -G Ninja -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+            -DQT_HOST_PATH="$HOST_QT" -DANDROID_SDK_ROOT="$ANDROID_HOME" -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
+            -DQT_ANDROID_SIGN_APK="$SIGN_FLAG" -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+          cmake --build build --parallel
+          cmake --build build --target apk
+
+          mkdir -p dist
+          if [ "$BUILD_TYPE" = "Debug" ]; then
+            APK=$(find build/src/android-build/build/outputs/apk/debug -name '*.apk' | head -1)
+          else
+            APK="build/src/android-build/build/outputs/apk/release/android-build-release-signed.apk"
+            [ -f "$APK" ] || APK=$(find build/src/android-build/build/outputs/apk/release -name '*.apk' | head -1)
+          fi
+          OUT="dist/SCANCORE-${VERSION}-android-arm64${SUFFIX}.apk"
+          cp "$APK" "$OUT"
+
+          APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          ZIPALIGN="$ANDROID_HOME/build-tools/37.0.0/zipalign"
+          if ! "$APKSIGNER" verify "$OUT" >/dev/null 2>&1; then
+            "$ZIPALIGN" -f -p 4 "$OUT" "$OUT.aligned"
+            mv "$OUT.aligned" "$OUT"
+            "$APKSIGNER" sign --ks "$KEYSTORE_PATH" --ks-key-alias "$KEYSTORE_ALIAS" \
+              --ks-pass "pass:$KEYSTORE_PASS" --key-pass "pass:$KEYSTORE_PASS" "$OUT"
+          fi
+          "$APKSIGNER" verify --print-certs "$OUT"
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+          ls -lh dist
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scancore-android-arm64
+          path: dist/*
+          retention-days: 30
+
+      - name: Publish pre-release
+        if: inputs.publish_release
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: SCANCORE ${{ steps.meta.outputs.tag }}
+          prerelease: true
+          generate_release_notes: true
+          files: |
+            dist/*.apk
+            dist/SHA256SUMS.txt

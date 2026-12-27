@@ -62,8 +62,8 @@ QtObject {
     // Surfaces over a background picture or a see-through window let it show:
     // panels by the theme's panel opacity, the page itself entirely.
     readonly property real windowOpacity: custom && Customize.translucentWindow ? clamp(Number(customTheme.windowOpacity), 0.3, 1, 1) : 1
-    readonly property real panelOpacity: custom ? clamp(Number(customTheme.panelOpacity), 0.2, 1, 0.85) : 1
-    readonly property string backgroundSource: custom && typeof customTheme.background === "string" ? customTheme.background : ""
+    readonly property string backgroundSource: !eink && typeof customTheme.background === "string" ? customTheme.background : ""
+    readonly property real panelOpacity: (custom || backgroundSource.length > 0) ? clamp(Number(customTheme.panelOpacity), 0.2, 1, 0.85) : 1
     readonly property bool layered: backgroundSource.length > 0 || windowOpacity < 0.999
 
     // The window colour, always opaque; `bg` is the page, clear when layered.
