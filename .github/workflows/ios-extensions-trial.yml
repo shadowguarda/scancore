@@ -1,0 +1,306 @@
+name: iOS extensions trial
+
+# Can SCANCORE run its extensions on an iPhone, with Java in a helper process
+# of its own? A trial on its own branch (tools/ios-extensions-trial/README.md),
+# part of no release and of no other workflow.
+
+on:
+  push:
+    branches: [ios-extensions-trial]
+    paths:
+      - tools/ios-extensions-trial/**
+      - .github/workflows/ios-extensions-trial.yml
+  workflow_dispatch:
+    inputs:
+      patch:
+        description: A change to try before it is committed (git diff, gzip, base64)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-extensions-trial
+  cancel-in-progress: true
+
+env:
+  PATCH: ${{ inputs.patch }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # Step 1: a helper process without Java.
+  helper:
+    name: Helper process
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Change to try
+        run: '[ -z "$PATCH" ] || echo "$PATCH" | base64 -d | gunzip | git apply --verbose'
+      - name: Tools
+        run: brew install xcodegen
+      - name: Simulator
+        run: bash tools/ios-extensions-trial/scripts/simulator.sh
+      - name: Build
+        run: JAVA_HOME=$JAVA_HOME_21_arm64 bash tools/ios-extensions-trial/scripts/app.sh iphonesimulator out/simulator
+      - name: Run
+        run: bash tools/ios-extensions-trial/scripts/try.sh out/simulator/Trial.app out/logs/original helper
+      # What is left of it after a sideloading tool has renamed the app.
+      - name: Run as sideloaded
+        run: |
+          mkdir -p out/variants
+          for KIND in ids points plugins; do
+            echo "::group::$KIND"
+            WORKS=no
+            if bash tools/ios-extensions-trial/scripts/variant.sh out/simulator/Trial.app out/variants/$KIND.app $KIND \
+              && bash tools/ios-extensions-trial/scripts/try.sh out/variants/$KIND.app out/logs/$KIND helper 90; then WORKS=yes; fi
+            echo "::endgroup::"
+            echo "VARIANT $KIND: $WORKS" | tee -a out/logs/variants.txt
+          done
+      - name: Build for iPhone
+        run: JAVA_HOME=$JAVA_HOME_21_arm64 bash tools/ios-extensions-trial/scripts/app.sh iphoneos out/device
+      - name: Pack
+        run: tar -czf apps.tar.gz -C out simulator/Trial.app device/Trial.app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apps
+          path: apps.tar.gz
+          retention-days: 5
+      - name: Crash reports
+        if: always()
+        run: |
+          mkdir -p out/logs
+          cp ~/Library/Logs/DiagnosticReports/Trial*.ips out/logs/ 2> /dev/null || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: logs-helper
+          path: |
+            out/logs
+            out/*/xcodebuild.log
+          retention-days: 14
+
+  # Step 3's host and test extension, cut down and checked on Linux first.
+  host:
+    name: Extension host
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Change to try
+        run: '[ -z "$PATCH" ] || echo "$PATCH" | base64 -d | gunzip | git apply --verbose'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          # The last one builds; the newer one is close to the phone's.
+          java-version: |
+            27
+            21
+      - name: Build
+        working-directory: host
+        run: ./gradlew --no-daemon :desktop:installDist :testext:apk
+      - name: Cut down
+        run: |
+          mkdir -p out
+          bash tools/ios-extensions-trial/scripts/jars.sh "$PWD/$(find host/desktop/build/install -type d -name lib | head -1)" "$PWD/host/testext/build/apk" "$PWD/out/parts"
+      - name: Check in a Java as small as the phone's
+        run: |
+          "$JAVA_HOME_27_X64/bin/jlink" --add-modules java.base,java.logging,java.xml,jdk.unsupported,jdk.zipfs --output out/small-java
+          node tools/ios-extensions-trial/scripts/check-host.js out/small-java/bin/java out/parts 8123 -Xint -Xss2m -Xmx192m -XX:+UseSerialGC --sun-misc-unsafe-memory-access=allow
+      - run: tar -czf host.tar.gz -C out parts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: host
+          path: host.tar.gz
+          retention-days: 5
+
+  # Step 2's Java, once there is a helper to put it in.
+  java:
+    name: Java (${{ matrix.target }})
+    needs: helper
+    runs-on: macos-26
+    timeout-minutes: 120
+    # The one for a real iPhone only tells whether it compiles and its size.
+    continue-on-error: ${{ matrix.target == 'device' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [simulator, device]
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 300M
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Change to try
+        run: '[ -z "$PATCH" ] || echo "$PATCH" | base64 -d | gunzip | git apply --verbose'
+      - id: built
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/parts
+          key: trial-java-${{ matrix.target }}-${{ hashFiles('tools/ios-extensions-trial/java/source.sh', 'tools/ios-extensions-trial/java/build.sh') }}
+      # Only there after a build that failed, to go on faster.
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: trial-ccache-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: trial-ccache-${{ matrix.target }}-
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 27
+      - name: Compile
+        id: compile
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          brew install autoconf ccache
+          bash tools/ios-extensions-trial/java/build.sh ${{ matrix.target }} out/parts
+      - if: steps.compile.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/parts
+          key: ${{ steps.built.outputs.cache-primary-key }}
+      - if: ${{ !cancelled() && steps.compile.outcome == 'failure' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: trial-ccache-${{ matrix.target }}-${{ github.run_id }}
+      - name: Link
+        run: bash tools/ios-extensions-trial/java/link.sh ${{ matrix.target }} out/parts out/Java
+      - name: Pack
+        run: tar -czf java.tar.gz -C out Java parts/modules parts/conf parts/libs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: java-${{ matrix.target }}
+          path: java.tar.gz
+          retention-days: 5
+
+  tools:
+    name: Java's packing tools
+    needs: helper
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    # Without them the modules go in as they are (java/image.sh).
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Change to try
+        run: '[ -z "$PATCH" ] || echo "$PATCH" | base64 -d | gunzip | git apply --verbose'
+      - id: built
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/tools
+          key: trial-java-tools-${{ hashFiles('tools/ios-extensions-trial/java/source.sh', 'tools/ios-extensions-trial/java/tools.sh') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 27
+      - name: Compile
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq autoconf libasound2-dev libcups2-dev libfontconfig1-dev libx11-dev libxext-dev libxrender-dev libxrandr-dev libxtst-dev libxt-dev
+          bash tools/ios-extensions-trial/java/tools.sh out/tools
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/tools
+          key: ${{ steps.built.outputs.cache-primary-key }}
+      - run: tar -czf tools.tar.gz -C out tools
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: java-tools
+          path: tools.tar.gz
+          retention-days: 5
+
+  image:
+    name: Java's modules
+    needs: [java, tools]
+    if: ${{ !cancelled() && needs.java.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Change to try
+        run: '[ -z "$PATCH" ] || echo "$PATCH" | base64 -d | gunzip | git apply --verbose'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: java-*
+          path: in
+      - name: Pack the modules
+        run: |
+          mkdir -p packing
+          if [ -f in/java-tools/tools.tar.gz ]; then tar -xzf in/java-tools/tools.tar.gz -C packing; fi
+          for TARGET in simulator device; do
+            [ -f in/java-$TARGET/java.tar.gz ] || continue
+            mkdir -p in/$TARGET out/$TARGET
+            tar -xzf in/java-$TARGET/java.tar.gz -C in/$TARGET
+            bash tools/ios-extensions-trial/java/image.sh in/$TARGET/parts packing/tools out/$TARGET/home
+            cp in/$TARGET/Java out/$TARGET/Java
+          done
+          tar -czf java.tar.gz -C out .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: java
+          path: java.tar.gz
+          retention-days: 5
+
+  # Steps 2 and 3 together: Java and then the host in the helper.
+  trial:
+    name: Java and the host in the helper
+    needs: [helper, host, image]
+    if: ${{ !cancelled() && needs.image.result == 'success' && needs.host.result == 'success' }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Change to try
+        run: '[ -z "$PATCH" ] || echo "$PATCH" | base64 -d | gunzip | git apply --verbose'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: in
+      - name: Simulator
+        run: bash tools/ios-extensions-trial/scripts/simulator.sh
+      - name: Put together
+        run: |
+          mkdir -p java out/simulator out/device out/logs
+          tar -xzf in/apps/apps.tar.gz
+          tar -xzf in/host/host.tar.gz
+          tar -xzf in/java/java.tar.gz -C java
+          bash tools/ios-extensions-trial/scripts/assemble.sh simulator/Trial.app java/simulator parts out/simulator/Trial.app simulator
+          if [ -f java/device/Java ]; then
+            bash tools/ios-extensions-trial/scripts/assemble.sh device/Trial.app java/device parts out/device/Trial.app device
+          fi
+      - name: Java
+        run: bash tools/ios-extensions-trial/scripts/try.sh out/simulator/Trial.app out/logs/java java
+      - name: Extension host
+        run: |
+          node tools/ios-extensions-trial/scripts/fixtures.js 8123 > out/logs/requests.txt &
+          sleep 2
+          bash tools/ios-extensions-trial/scripts/try.sh out/simulator/Trial.app out/logs/host host 480
+      - name: Sizes
+        if: ${{ !cancelled() }}
+        run: |
+          for TARGET in simulator device; do
+            [ -d out/$TARGET/Trial.app ] || continue
+            echo "$TARGET:"
+            bash tools/ios-extensions-trial/scripts/sizes.sh $TARGET/Trial.app out/$TARGET/Trial.app
+          done | tee out/logs/sizes.txt
+      - name: Crash reports
+        if: always()
+        run: |
+          mkdir -p out/logs
+          cp ~/Library/Logs/DiagnosticReports/Trial*.ips out/logs/ 2> /dev/null || true
+      # The logs only: the finished app is for this run alone.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: logs-trial
+          path: out/logs
+          retention-days: 14
