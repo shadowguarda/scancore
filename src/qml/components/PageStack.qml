@@ -81,7 +81,7 @@ StackView {
             const item = get(i, StackView.DontLoad)
             if (item) item.transform = []
         }
-        if (currentItem) { currentItem.opacity = 1; currentItem.y = 0; currentItem.z = 0 }
+        if (currentItem) { currentItem.opacity = 1; currentItem.y = 0; currentItem.z = 0; currentItem.scale = 1 }
         grower.visible = false
         inTurn.angle = 0
         outTurn.angle = 0
@@ -243,6 +243,70 @@ StackView {
         id: minimalBackOut
         NumberAnimation { property: "opacity"; to: 0; duration: Math.round(Motion.fast * 0.6); easing.type: Easing.InQuad }
     }
+    Transition {
+        id: scaleIn
+        ParallelAnimation {
+            PropertyAction { property: "x"; value: 0 }
+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Motion.arrive; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "scale"; from: 0.96; to: 1; duration: Motion.normal; easing.type: Easing.OutCubic }
+        }
+    }
+    Transition {
+        id: scaleOut
+        ParallelAnimation {
+            NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Motion.leave; easing.type: Easing.InQuad }
+            NumberAnimation { property: "scale"; from: 1; to: 1.02; duration: Motion.leave; easing.type: Easing.InQuad }
+        }
+    }
+    Transition {
+        id: scaleBackIn
+        SequentialAnimation {
+            ScriptAction {
+                script: {
+                    const item = scaleBackIn.ViewTransition.item
+                    if (stack.midway || !item) return
+                    item.x = 0
+                    item.opacity = 0
+                    item.scale = 1.02
+                }
+            }
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; to: 1; duration: Motion.arrive; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; to: 1; duration: Motion.normal; easing.type: Easing.OutCubic }
+            }
+        }
+    }
+    Transition {
+        id: scaleBackOut
+        ParallelAnimation {
+            NumberAnimation { property: "opacity"; to: 0; duration: Motion.leave; easing.type: Easing.InQuad }
+            NumberAnimation { property: "scale"; to: 0.96; duration: Motion.leave; easing.type: Easing.InQuad }
+        }
+    }
+    Transition {
+        id: noneIn
+        SequentialAnimation {
+            PropertyAction { property: "x"; value: 0 }
+            PropertyAction { property: "scale"; value: 1 }
+            PropertyAction { property: "opacity"; value: 1 }
+        }
+    }
+    Transition {
+        id: noneOut
+        PropertyAction { property: "opacity"; value: 0 }
+    }
+    Transition {
+        id: noneBackIn
+        SequentialAnimation {
+            PropertyAction { property: "x"; value: 0 }
+            PropertyAction { property: "scale"; value: 1 }
+            PropertyAction { property: "opacity"; value: 1 }
+        }
+    }
+    Transition {
+        id: noneBackOut
+        PropertyAction { property: "opacity"; value: 0 }
+    }
 
     // ------------------------------------------------------------ back swipe
     // The page follows the finger and shows the one it came from behind it.
@@ -392,7 +456,7 @@ StackView {
         growFrom = null
         growRevision++
     }
-    readonly property bool growing: !Theme.retro && !Motion.reduced
+    readonly property bool growing: !Theme.retro && !Motion.reduced && Motion.transitionStyle !== "none"
     // The page shown grew from a control still there: back folds it in.
     readonly property Item growBack: {
         growRevision
@@ -506,10 +570,10 @@ StackView {
     }
 
     readonly property bool turnstile: Theme.retro && !Motion.reduced
-    pushEnter: turnstile ? turnForwardIn : growFrom ? growIn : Motion.transitionStyle === "fade" ? fadeIn : Motion.transitionStyle === "minimal" ? minimalIn : slideIn
-    pushExit: turnstile ? turnForwardOut : growFrom ? growUnder : Motion.transitionStyle === "fade" ? fadeOut : Motion.transitionStyle === "minimal" ? minimalOut : slideOut
-    popEnter: turnstile ? turnBackIn : growBack ? growReturn : Motion.transitionStyle === "fade" ? fadeBackIn : Motion.transitionStyle === "minimal" ? minimalBackIn : slideBackIn
-    popExit: turnstile ? turnBackOut : growBack ? shrinkOut : Motion.transitionStyle === "fade" ? fadeBackOut : Motion.transitionStyle === "minimal" ? minimalBackOut : slideBackOut
+    pushEnter: turnstile ? turnForwardIn : growFrom ? growIn : Motion.transitionStyle === "none" ? noneIn : Motion.transitionStyle === "scale" ? scaleIn : Motion.transitionStyle === "fade" ? fadeIn : Motion.transitionStyle === "minimal" ? minimalIn : slideIn
+    pushExit: turnstile ? turnForwardOut : growFrom ? growUnder : Motion.transitionStyle === "none" ? noneOut : Motion.transitionStyle === "scale" ? scaleOut : Motion.transitionStyle === "fade" ? fadeOut : Motion.transitionStyle === "minimal" ? minimalOut : slideOut
+    popEnter: turnstile ? turnBackIn : growBack ? growReturn : Motion.transitionStyle === "none" ? noneBackIn : Motion.transitionStyle === "scale" ? scaleBackIn : Motion.transitionStyle === "fade" ? fadeBackIn : Motion.transitionStyle === "minimal" ? minimalBackIn : slideBackIn
+    popExit: turnstile ? turnBackOut : growBack ? shrinkOut : Motion.transitionStyle === "none" ? noneBackOut : Motion.transitionStyle === "scale" ? scaleBackOut : Motion.transitionStyle === "fade" ? fadeBackOut : Motion.transitionStyle === "minimal" ? minimalBackOut : slideBackOut
     replaceEnter: pushEnter
     replaceExit: pushExit
 }

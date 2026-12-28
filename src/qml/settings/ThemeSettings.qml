@@ -247,9 +247,14 @@ SettingsPane {
             iconName: "zap"
             title: qsTr("Page transitions")
             description: qsTr("Choose how screens animate when navigating")
+            wide: Theme.compact
             Segmented {
-                options: [{ value: "slide", label: qsTr("Slide") }, { value: "fade", label: qsTr("Fade") }, { value: "minimal", label: qsTr("Minimal") }]
-                value: App.settings.transitionStyle || "slide"
+                width: Theme.compact ? parent.controlLimit : implicitWidth
+                fill: Theme.compact
+                options: [{ value: "slide", label: qsTr("Slide") }, { value: "fade", label: qsTr("Fade") },
+                          { value: "scale", label: qsTr("Scale") }, { value: "minimal", label: qsTr("Minimal") },
+                          { value: "none", label: qsTr("None") }]
+                value: Motion.transitionStyle
                 onPicked: (v) => App.setSetting("transitionStyle", v)
             }
         }

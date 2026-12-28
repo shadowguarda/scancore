@@ -11,11 +11,50 @@ SettingsPane {
         SettingRow {
             iconName: "type"
             title: qsTr("Text size")
+            wide: Theme.compact
             Segmented {
+                width: Theme.compact ? parent.controlLimit : implicitWidth
+                fill: Theme.compact
                 options: [{ value: 0.92, label: qsTr("Small") }, { value: 1, label: qsTr("Default") },
-                          { value: 1.1, label: qsTr("Large") }, { value: 1.2, label: qsTr("Larger") }]
+                          { value: 1.1, label: qsTr("Large") }, { value: 1.2, label: qsTr("Larger") },
+                          { value: 1.3, label: qsTr("XL") }]
                 value: Theme.textScale
                 onPicked: (v) => App.setSetting("textScale", v)
+            }
+        }
+        Rectangle {
+            width: parent.width
+            height: textPreviewCol.implicitHeight + 20
+            color: "transparent"
+            Rectangle {
+                x: 16
+                width: parent.width - 32
+                height: 1
+                color: Theme.border
+            }
+            Column {
+                id: textPreviewCol
+                x: 16
+                y: 10
+                width: parent.width - 32
+                spacing: 4
+                Accessible.role: Accessible.StaticText
+                Accessible.name: qsTr("Text size preview")
+                Text {
+                    width: parent.width
+                    text: qsTr("The quick brown fox jumps over the lazy dog — Chapter 12 · 24 min read")
+                    color: Theme.text
+                    font.family: Theme.fontSans
+                    font.pixelSize: Theme.textMd
+                    wrapMode: Text.Wrap
+                }
+                Text {
+                    width: parent.width
+                    text: qsTr("Preview at %1% scale").arg(Math.round(Theme.textScale * 100))
+                    color: Theme.textMuted
+                    font.family: Theme.fontSans
+                    font.pixelSize: Theme.textXs
+                }
             }
         }
         SettingRow {
@@ -39,17 +78,39 @@ SettingsPane {
             iconName: "sparkles"
             title: qsTr("Reduce motion")
             description: qsTr("Minimizes transitions, stagger and parallax.")
-            Toggle { checked: App.settings.reducedMotion === true; onToggled: App.setSetting("reducedMotion", checked) }
+            Toggle {
+                Accessible.name: qsTr("Reduce motion")
+                checked: App.settings.reducedMotion === true
+                onToggled: App.setSetting("reducedMotion", checked)
+            }
         }
         SettingRow {
             iconName: "gauge"
             title: qsTr("Animation speed")
             enabled: !Motion.reduced
             opacity: enabled ? 1 : 0.45
+            wide: Theme.compact
             Segmented {
+                width: Theme.compact ? parent.controlLimit : implicitWidth
+                fill: Theme.compact
                 options: [{ value: "relaxed", label: qsTr("Relaxed") }, { value: "default", label: qsTr("Default") }, { value: "snappy", label: qsTr("Snappy") }]
                 value: App.settings.motionSpeed || "default"
                 onPicked: (v) => App.setSetting("motionSpeed", v)
+            }
+        }
+        SettingRow {
+            iconName: "layers"
+            title: qsTr("Motion intensity")
+            description: qsTr("Controls entrance stagger and press feedback depth.")
+            enabled: !Motion.reduced
+            opacity: enabled ? 1 : 0.45
+            wide: Theme.compact
+            Segmented {
+                width: Theme.compact ? parent.controlLimit : implicitWidth
+                fill: Theme.compact
+                options: [{ value: "full", label: qsTr("Full") }, { value: "subtle", label: qsTr("Subtle") }, { value: "off", label: qsTr("Off") }]
+                value: Motion.motionIntensity
+                onPicked: (v) => App.setSetting("motionIntensity", v)
             }
         }
         SettingRow {

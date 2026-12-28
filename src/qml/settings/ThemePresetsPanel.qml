@@ -12,9 +12,11 @@ SettingsGroup {
     readonly property int maxPresets: 32
     readonly property int maxPayloadBytes: 65536
     property var pendingDelete: null
+    property var pendingRename: null
     readonly property var presetKeys: ["theme", "accent", "customAccent", "visualStyle", "materialYou",
                                        "glassBlur", "glassTint", "glassOpacity", "glassRim",
-                                       "transitionStyle", "roundness", "pageSpacing"]
+                                       "transitionStyle", "roundness", "pageSpacing",
+                                       "motionSpeed", "motionIntensity"]
     readonly property var styleDefaults: ({
         visualStyle: "default",
         materialYou: false,
@@ -22,7 +24,9 @@ SettingsGroup {
         glassTint: 0.38,
         glassOpacity: 0.85,
         glassRim: 0.50,
-        transitionStyle: "slide"
+        transitionStyle: "slide",
+        motionSpeed: "default",
+        motionIntensity: "full"
     })
 
     readonly property var presets: parsePresets(App.settings.localPresets)
@@ -58,11 +62,13 @@ SettingsGroup {
         const name = nameField.text.trim()
         if (name.length === 0) return
         const entry = {
+            version: 1,
             id: String(Date.now()) + "-" + String(Math.floor(Math.random() * 10000)),
-            name: name.slice(0, 40),
+            name: sanitizeName(name),
             createdAt: new Date().toISOString(),
             settings: captureCurrent()
         }
+        if (!entry.name) return
         const next = [entry].concat(presets).slice(0, maxPresets)
         writePresets(next)
         nameField.text = ""
@@ -87,6 +93,72 @@ SettingsGroup {
         writePresets(presets.filter((p) => p.id !== id))
     }
 
+    function renamePreset(id, newName) {
+        const clean = sanitizeName(newName)
+        if (!clean) return false
+        let changed = false
+        const next = presets.map((p) => {
+            if (p.id !== id) return p
+            changed = true
+            return Object.assign({}, p, {
+                version: p.version || 1,
+                name: clean,
+                updatedAt: new Date().toISOString()
+            })
+        })
+        if (!changed) return false
+        writePresets(next)
+        Router.toast(qsTr("Renamed to “%1”").arg(clean), "info")
+        return true
+    }
+
+    function duplicatePreset(preset) {
+        if (!preset || !preset.settings) return ""
+        const cleanSettings = sanitizeSettings(preset.settings)
+        if (!cleanSettings) {
+            Router.toast(qsTr("No valid theme settings found in preset"), "error")
+            return ""
+        }
+        const existing = Object.create(null)
+        for (let i = 0; i < presets.length; i++) existing[presets[i].name.toLowerCase()] = true
+        const base = sanitizeName(preset.name) || qsTr("Preset")
+        let suffix = " copy"
+        let candidate = (base.slice(0, 40 - suffix.length).trim() + suffix).slice(0, 40)
+        let n = 2
+        while (existing[candidate.toLowerCase()] && n < 100) {
+            suffix = " copy " + n
+            candidate = (base.slice(0, 40 - suffix.length).trim() + suffix).slice(0, 40)
+            n++
+        }
+        const entry = {
+            version: 1,
+            id: String(Date.now()) + "-" + String(Math.floor(Math.random() * 10000)),
+            name: candidate,
+            createdAt: new Date().toISOString(),
+            settings: cleanSettings
+        }
+        writePresets([entry].concat(presets).slice(0, maxPresets))
+        Router.toast(qsTr("Duplicated as “%1”").arg(entry.name), "info")
+        return entry.name
+    }
+
+    function updatePresetFromCurrent(id) {
+        let updatedName = ""
+        const next = presets.map((p) => {
+            if (p.id !== id) return p
+            updatedName = p.name
+            return Object.assign({}, p, {
+                version: 1,
+                updatedAt: new Date().toISOString(),
+                settings: captureCurrent()
+            })
+        })
+        if (!updatedName) return false
+        writePresets(next)
+        Router.toast(qsTr("Updated “%1” from current look").arg(updatedName), "info")
+        return true
+    }
+
     function resetStyleDefaults() {
         for (const k in styleDefaults)
             App.setSetting(k, styleDefaults[k])
@@ -104,9 +176,11 @@ SettingsGroup {
         const enums = {
             theme: ["system", "light", "dark", "black", "custom"],
             visualStyle: ["default", "yugen", "editorial"],
-            transitionStyle: ["slide", "fade", "minimal"],
+            transitionStyle: ["slide", "fade", "minimal", "scale", "none"],
             roundness: ["square", "subtle", "default", "round"],
-            pageSpacing: ["compact", "default", "spacious"]
+            pageSpacing: ["compact", "default", "spacious"],
+            motionSpeed: ["relaxed", "default", "snappy"],
+            motionIntensity: ["full", "subtle", "off"]
         }
         const clamps = {
             glassBlur: [0.0, 16.0],
@@ -204,6 +278,7 @@ SettingsGroup {
         }
         const name = sanitizeName(parsed.name) || qsTr("Imported preset")
         const entry = {
+            version: 1,
             id: String(Date.now()) + "-" + String(Math.floor(Math.random() * 10000)),
             name: name,
             createdAt: new Date().toISOString(),
@@ -214,12 +289,40 @@ SettingsGroup {
         return true
     }
 
+    function presetColors(preset) {
+        const s = (preset && preset.settings) || {}
+        let bg = Theme.palettes.dark.bg
+        let isDarkBg = true
+        if (s.theme === "light") {
+            bg = Theme.palettes.light.bg
+            isDarkBg = false
+        } else if (s.theme === "black") {
+            bg = "#000000"
+            isDarkBg = true
+        } else if (s.theme === "system" || s.theme === "custom") {
+            bg = Theme.base
+            isDarkBg = Theme.dark
+        }
+        let accent = Theme.accent
+        const acc = s.accent
+        if (acc === "custom" && typeof s.customAccent === "string" && /^#[0-9a-fA-F]{6}$/.test(s.customAccent.trim())) {
+            accent = s.customAccent.trim()
+        } else if (typeof acc === "string" && Theme.retroAccents[acc]) {
+            accent = Theme.retroAccents[acc]
+        } else if (typeof acc === "string" && Theme.accents[acc]) {
+            const set = Theme.accents[acc]
+            accent = isDarkBg ? set.dark : set.light
+        }
+        return { bg: bg, accent: accent }
+    }
+
     function summaryText(preset) {
         const s = preset.settings || {}
         const parts = []
         if (s.visualStyle && s.visualStyle !== "default") parts.push(s.visualStyle)
         if (s.theme) parts.push(s.theme)
         if (s.transitionStyle && s.transitionStyle !== "slide") parts.push(s.transitionStyle)
+        if (s.motionIntensity && s.motionIntensity !== "full") parts.push(s.motionIntensity)
         const d = preset.createdAt ? String(preset.createdAt).slice(0, 10) : ""
         if (d) parts.push(d)
         return parts.join(" · ")
@@ -272,6 +375,7 @@ SettingsGroup {
         model: panel.presets
         SettingRow {
             required property var modelData
+            readonly property var swatch: panel.presetColors(modelData)
             iconName: "palette"
             title: modelData.name
             description: panel.summaryText(modelData)
@@ -279,22 +383,72 @@ SettingsGroup {
             Flow {
                 width: Theme.compact ? parent.controlLimit : implicitWidth
                 spacing: 6
+                Item {
+                    width: 28
+                    height: 32
+                    Accessible.role: Accessible.Graphic
+                    Accessible.name: qsTr("Color preview for %1").arg(modelData.name)
+                    Rectangle {
+                        width: 28
+                        height: 18
+                        anchors.centerIn: parent
+                        radius: Theme.radiusSm
+                        color: swatch.bg
+                        border.width: 1
+                        border.color: Theme.borderStrong
+                        Rectangle {
+                            width: 8
+                            height: 8
+                            radius: 4
+                            anchors.centerIn: parent
+                            color: swatch.accent
+                        }
+                    }
+                }
                 ScButton {
                     text: qsTr("Apply")
                     compact: true
                     variant: "ghost"
+                    Accessible.name: qsTr("Apply preset %1").arg(modelData.name)
                     onClicked: panel.applyPreset(modelData)
+                }
+                ScButton {
+                    text: qsTr("Update")
+                    compact: true
+                    variant: "ghost"
+                    Accessible.name: qsTr("Update preset %1 from current look").arg(modelData.name)
+                    onClicked: panel.updatePresetFromCurrent(modelData.id)
+                }
+                ScButton {
+                    text: qsTr("Rename")
+                    compact: true
+                    variant: "ghost"
+                    Accessible.name: qsTr("Rename preset %1").arg(modelData.name)
+                    onClicked: {
+                        panel.pendingRename = modelData
+                        renameField.text = modelData.name
+                        renameDialog.open()
+                    }
+                }
+                ScButton {
+                    text: qsTr("Duplicate")
+                    compact: true
+                    variant: "ghost"
+                    Accessible.name: qsTr("Duplicate preset %1").arg(modelData.name)
+                    onClicked: panel.duplicatePreset(modelData)
                 }
                 ScButton {
                     text: qsTr("Copy")
                     compact: true
                     variant: "ghost"
+                    Accessible.name: qsTr("Copy preset %1 as JSON").arg(modelData.name)
                     onClicked: panel.copyPreset(modelData)
                 }
                 ScButton {
                     text: qsTr("Delete")
                     compact: true
                     variant: "ghost"
+                    Accessible.name: qsTr("Delete preset %1").arg(modelData.name)
                     onClicked: {
                         panel.pendingDelete = modelData
                         deletePresetDialog.open()
@@ -318,6 +472,66 @@ SettingsGroup {
             }
         }
         onDeclined: panel.pendingDelete = null
+    }
+
+    Dialog {
+        id: renameDialog
+        parent: Overlay.overlay
+        x: Math.round(((parent ? parent.width : 420) - width) / 2)
+        y: Keyboard.dialogY(parent, height)
+        width: Math.min(400, (parent ? parent.width : 400) - 32)
+        modal: true
+        focus: true
+        padding: 24
+        title: ""
+        Overlay.modal: Rectangle { color: Theme.overlay }
+        onOpened: renameField.forceActiveFocus()
+        onClosed: panel.pendingRename = null
+
+        background: SurfacePanel {
+            radius: Theme.radiusXl
+            fill: Theme.surface
+            border.width: 1
+            border.color: Theme.borderStrong
+        }
+
+        contentItem: Column {
+            spacing: 14
+            Text {
+                width: parent.width
+                text: qsTr("Rename preset")
+                color: Theme.text
+                font.family: Theme.fontDisplay
+                font.pixelSize: Theme.textLg
+                font.weight: Font.DemiBold
+            }
+            InlineField {
+                id: renameField
+                width: parent.width
+                maximumLength: 40
+                placeholderText: qsTr("Preset name")
+                Accessible.name: qsTr("New preset name")
+                onAccepted: {
+                    if (panel.pendingRename && panel.renamePreset(panel.pendingRename.id, text))
+                        renameDialog.close()
+                }
+            }
+            DialogActions {
+                ScButton {
+                    text: qsTr("Cancel")
+                    onClicked: renameDialog.close()
+                }
+                ScButton {
+                    text: qsTr("Rename")
+                    variant: "primary"
+                    enabled: renameField.text.trim().length > 0
+                    onClicked: {
+                        if (panel.pendingRename && panel.renamePreset(panel.pendingRename.id, renameField.text))
+                            renameDialog.close()
+                    }
+                }
+            }
+        }
     }
 
     Text {

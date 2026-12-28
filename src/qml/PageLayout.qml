@@ -361,4 +361,44 @@ QtObject {
         const next = savedLayouts(page).filter(x => x.name.toLowerCase() !== lower)
         _writeSavedLayouts(page, next)
     }
+
+    function renameNamedLayout(page, oldName, newName) {
+        const oldLower = _stripCtrl(String(oldName || "")).trim().toLowerCase()
+        const cleanNew = _stripCtrl(String(newName || "")).trim().slice(0, 40)
+        if (!oldLower || !cleanNew) return false
+        const list = savedLayouts(page).slice()
+        const idx = list.findIndex(x => x.name.toLowerCase() === oldLower)
+        if (idx < 0) return false
+        const newLower = cleanNew.toLowerCase()
+        const conflict = list.findIndex((x, i) => i !== idx && x.name.toLowerCase() === newLower)
+        if (conflict >= 0) return false
+        list[idx] = Object.assign({}, list[idx], { name: cleanNew, updatedAt: Date.now() })
+        _writeSavedLayouts(page, list)
+        return true
+    }
+
+    function duplicateNamedLayout(page, name) {
+        const lower = _stripCtrl(String(name || "")).trim().toLowerCase()
+        if (!lower) return ""
+        const list = savedLayouts(page).slice()
+        const found = list.find(x => x.name.toLowerCase() === lower)
+        if (!found) return ""
+        const existing = Object.create(null)
+        for (let i = 0; i < list.length; i++) existing[list[i].name.toLowerCase()] = true
+        const base = _stripCtrl(found.name).trim()
+        let suffix = " copy"
+        let candidate = (base.slice(0, 40 - suffix.length).trim() + suffix).slice(0, 40)
+        let n = 2
+        while (existing[candidate.toLowerCase()] && n < 100) {
+            suffix = " copy " + n
+            candidate = (base.slice(0, 40 - suffix.length).trim() + suffix).slice(0, 40)
+            n++
+        }
+        const cloned = sanitizeLayout(found.layout) || {}
+        list.push({ name: candidate, updatedAt: Date.now(), layout: cloned })
+        if (list.length > maxSavedLayouts)
+            list.splice(0, list.length - maxSavedLayouts)
+        _writeSavedLayouts(page, list)
+        return candidate
+    }
 }

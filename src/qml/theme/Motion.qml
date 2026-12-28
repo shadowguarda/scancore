@@ -11,10 +11,15 @@ QtObject {
     readonly property bool reduced: App.settings.reducedMotion === true || App.settings.eink === true
     // Settings → Interface → Animation speed: a duration multiplier.
     readonly property real scale: ({ relaxed: 1.35, snappy: 0.7 })[App.settings.motionSpeed] || 1
-    // Settings → Theme → Page transitions: "slide" | "fade" | "minimal".
+    // Settings → Accessibility → Motion intensity: "full" | "subtle" | "off".
+    readonly property string motionIntensity: {
+        const v = App.settings.motionIntensity
+        return v === "subtle" || v === "off" ? v : "full"
+    }
+    // Settings → Theme → Page transitions: "slide" | "fade" | "minimal" | "scale" | "none".
     readonly property string transitionStyle: {
         const v = App.settings.transitionStyle
-        return v === "fade" || v === "minimal" ? v : "slide"
+        return v === "fade" || v === "minimal" || v === "scale" || v === "none" ? v : "slide"
     }
 
     function ms(base) { return reduced ? 0 : Math.round(base * scale) }
@@ -58,17 +63,22 @@ QtObject {
                                                           : (({ short: 3500, long: 1250 })[App.settings.flingGlide] || 2000)
 
     function stagger(index) {
-        return ms(Math.min(index, 16) * 24)
+        if (reduced || motionIntensity === "off") return 0
+        const step = motionIntensity === "subtle" ? 12 : 24
+        return ms(Math.min(index, 16) * step)
     }
 
-    // Yugen list/grid entrance stagger: 16ms per row modulo 5 (0 when reduced).
+    // Yugen list/grid entrance stagger: 16ms per row modulo 5 (8ms subtle, 0 when off/reduced).
     function staggerMs(row) {
-        return reduced ? 0 : (Math.max(0, row) % 5) * 16
+        if (reduced || motionIntensity === "off") return 0
+        const step = motionIntensity === "subtle" ? 8 : 16
+        return (Math.max(0, row) % 5) * step
     }
 
-    // Yugen Pulse inward press dip (1.0 when reduced).
+    // Yugen Pulse inward press dip (1.0 when off/reduced, 0.985 subtle, 0.96 full).
     function pulseScale(pressed) {
-        return reduced ? 1.0 : (pressed ? 0.96 : 1.0)
+        if (reduced || motionIntensity === "off" || !pressed) return 1.0
+        return motionIntensity === "subtle" ? 0.985 : 0.96
     }
 
     // How a dialog, a sheet or a panel comes and goes: the same everywhere

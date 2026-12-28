@@ -29,13 +29,26 @@ SettingsPane {
         return order.map(k => pane.homeSections.find(s => s.key === k)).filter(Boolean)
     }
     property string expandedKey: ""
+    property string pendingRenameLayout: ""
 
-    function applyLookPreset(lookMap) {
+    function applyLookPreset(lookMap, hiddenMap) {
         const cur = PageLayout.stored("home")
-        const nextLook = Object.assign({}, cur.look || {})
-        for (const k in lookMap)
-            nextLook[k] = Object.assign({}, nextLook[k] || {}, lookMap[k])
-        const next = Object.assign({}, cur, { look: nextLook })
+        const next = Object.assign({}, cur)
+        if (lookMap && typeof lookMap === "object") {
+            const nextLook = Object.assign({}, cur.look || {})
+            for (const k in lookMap)
+                nextLook[k] = Object.assign({}, nextLook[k] || {}, lookMap[k])
+            next.look = nextLook
+        }
+        if (hiddenMap && typeof hiddenMap === "object") {
+            const nextHidden = Object.assign({}, cur.hidden || {})
+            for (const k in hiddenMap) {
+                if (hiddenMap[k] === PageLayout.startsHidden("home", k)) delete nextHidden[k]
+                else nextHidden[k] = hiddenMap[k]
+            }
+            if (Object.keys(nextHidden).length) next.hidden = nextHidden
+            else delete next.hidden
+        }
         PageLayout.save("home", next)
     }
 
@@ -282,6 +295,63 @@ SettingsPane {
                                 onPicked: (v) => PageLayout.setLook("home", entry.key, "background", v)
                             }
                         }
+                        Flow {
+                            width: parent.width
+                            spacing: Theme.compact ? 6 : 12
+                            Text {
+                                width: Theme.compact ? parent.width : 110
+                                height: Theme.compact ? implicitHeight : 36
+                                verticalAlignment: Text.AlignVCenter
+                                text: qsTr("Max items")
+                                color: Theme.textMuted
+                                font.family: Theme.fontSans
+                                font.pixelSize: Theme.textSm
+                            }
+                            Segmented {
+                                width: Theme.compact ? parent.width : implicitWidth
+                                fill: Theme.compact
+                                options: [{ value: 0, label: qsTr("Auto") }, { value: 6, label: "6" },
+                                          { value: 12, label: "12" }, { value: 20, label: "20" }, { value: 30, label: "30" }]
+                                value: Number(entry.look.count) || 0
+                                onPicked: (v) => PageLayout.setLook("home", entry.key, "count", v)
+                            }
+                        }
+                        Flow {
+                            width: parent.width
+                            spacing: Theme.compact ? 6 : 12
+                            Text {
+                                width: Theme.compact ? Math.max(120, parent.width - 56) : 110
+                                height: 32
+                                verticalAlignment: Text.AlignVCenter
+                                text: qsTr("Subtitles")
+                                color: Theme.textMuted
+                                font.family: Theme.fontSans
+                                font.pixelSize: Theme.textSm
+                            }
+                            Toggle {
+                                Accessible.name: qsTr("Show subtitles for %1").arg(entry.modelData.label)
+                                checked: entry.look.subtitles !== false
+                                onToggled: PageLayout.setLook("home", entry.key, "subtitles", checked)
+                            }
+                        }
+                        Flow {
+                            width: parent.width
+                            spacing: Theme.compact ? 6 : 12
+                            Text {
+                                width: Theme.compact ? Math.max(120, parent.width - 56) : 110
+                                height: 32
+                                verticalAlignment: Text.AlignVCenter
+                                text: qsTr("Progress bars")
+                                color: Theme.textMuted
+                                font.family: Theme.fontSans
+                                font.pixelSize: Theme.textSm
+                            }
+                            Toggle {
+                                Accessible.name: qsTr("Show progress bars for %1").arg(entry.modelData.label)
+                                checked: entry.look.progress !== false
+                                onToggled: PageLayout.setLook("home", entry.key, "progress", checked)
+                            }
+                        }
                     }
                 }
                 }
@@ -338,6 +408,28 @@ SettingsPane {
                         Router.toast(qsTr("Applied Showcase layout"), "success")
                     }
                 }
+                ScButton {
+                    text: qsTr("Library First")
+                    compact: true
+                    variant: "ghost"
+                    Accessible.name: qsTr("Apply Library First layout preset")
+                    onClicked: {
+                        pane.applyLookPreset({
+                            continue: { style: "tiles", size: "medium", progress: true, subtitles: true },
+                            updates: { style: "grid", size: "small", columns: 3, progress: true },
+                            upcoming: { style: "row", size: "small" }
+                        }, {
+                            continue: false,
+                            updates: false,
+                            today: false,
+                            upcoming: false,
+                            comics: true,
+                            novels: true,
+                            anime: true
+                        })
+                        Router.toast(qsTr("Applied Library First layout"), "success")
+                    }
+                }
             }
         }
 
@@ -390,6 +482,7 @@ SettingsPane {
                         text: qsTr("Apply")
                         compact: true
                         variant: "ghost"
+                        Accessible.name: qsTr("Apply layout %1").arg(modelData.name)
                         onClicked: {
                             if (PageLayout.applyNamedLayout("home", modelData.name))
                                 Router.toast(qsTr("Applied “%1”").arg(modelData.name), "success")
@@ -399,15 +492,39 @@ SettingsPane {
                         text: qsTr("Update")
                         compact: true
                         variant: "ghost"
+                        Accessible.name: qsTr("Update layout %1").arg(modelData.name)
                         onClicked: {
                             PageLayout.saveNamedLayout("home", modelData.name)
                             Router.toast(qsTr("Updated “%1”").arg(modelData.name), "success")
                         }
                     }
                     ScButton {
+                        text: qsTr("Rename")
+                        compact: true
+                        variant: "ghost"
+                        Accessible.name: qsTr("Rename layout %1").arg(modelData.name)
+                        onClicked: {
+                            pane.pendingRenameLayout = modelData.name
+                            renameLayoutField.text = modelData.name
+                            renameLayoutDialog.open()
+                        }
+                    }
+                    ScButton {
+                        text: qsTr("Duplicate")
+                        compact: true
+                        variant: "ghost"
+                        Accessible.name: qsTr("Duplicate layout %1").arg(modelData.name)
+                        onClicked: {
+                            const copyName = PageLayout.duplicateNamedLayout("home", modelData.name)
+                            if (copyName)
+                                Router.toast(qsTr("Duplicated as “%1”").arg(copyName), "success")
+                        }
+                    }
+                    ScButton {
                         text: qsTr("Delete")
                         compact: true
                         variant: "ghost"
+                        Accessible.name: qsTr("Delete layout %1").arg(modelData.name)
                         onClicked: {
                             PageLayout.deleteNamedLayout("home", modelData.name)
                             Router.toast(qsTr("Deleted “%1”").arg(modelData.name), "info")
@@ -558,6 +675,77 @@ SettingsPane {
                             importLayoutDialog.close()
                         } else {
                             Router.toast(res.error, "error")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Dialog {
+        id: renameLayoutDialog
+        parent: Overlay.overlay
+        x: Math.round(((parent ? parent.width : 420) - width) / 2)
+        y: Keyboard.dialogY(parent, height)
+        width: Math.min(400, (parent ? parent.width : 400) - 32)
+        modal: true
+        focus: true
+        padding: 24
+        title: ""
+        Overlay.modal: Rectangle { color: Theme.overlay }
+        onOpened: renameLayoutField.forceActiveFocus()
+        onClosed: pane.pendingRenameLayout = ""
+
+        background: SurfacePanel {
+            radius: Theme.radiusXl
+            fill: Theme.surface
+            border.width: 1
+            border.color: Theme.borderStrong
+        }
+
+        contentItem: Column {
+            spacing: 14
+            Text {
+                width: parent.width
+                text: qsTr("Rename Home layout")
+                color: Theme.text
+                font.family: Theme.fontDisplay
+                font.pixelSize: Theme.textLg
+                font.weight: Font.DemiBold
+            }
+            InlineField {
+                id: renameLayoutField
+                width: parent.width
+                maximumLength: 40
+                placeholderText: qsTr("Layout name")
+                Accessible.name: qsTr("New layout name")
+                onAccepted: {
+                    const nextName = text.trim()
+                    if (!nextName) return
+                    if (PageLayout.renameNamedLayout("home", pane.pendingRenameLayout, nextName)) {
+                        Router.toast(qsTr("Renamed to “%1”").arg(nextName), "success")
+                        renameLayoutDialog.close()
+                    } else {
+                        Router.toast(qsTr("A layout with that name already exists"), "error")
+                    }
+                }
+            }
+            DialogActions {
+                ScButton {
+                    text: qsTr("Cancel")
+                    onClicked: renameLayoutDialog.close()
+                }
+                ScButton {
+                    text: qsTr("Rename")
+                    variant: "primary"
+                    enabled: renameLayoutField.text.trim().length > 0
+                    onClicked: {
+                        const nextName = renameLayoutField.text.trim()
+                        if (PageLayout.renameNamedLayout("home", pane.pendingRenameLayout, nextName)) {
+                            Router.toast(qsTr("Renamed to “%1”").arg(nextName), "success")
+                            renameLayoutDialog.close()
+                        } else {
+                            Router.toast(qsTr("A layout with that name already exists"), "error")
                         }
                     }
                 }
