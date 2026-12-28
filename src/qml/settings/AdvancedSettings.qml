@@ -6,6 +6,28 @@ SettingsPane {
     title: qsTr("Advanced")
     iconName: "settings"
 
+    property bool measuringFrames: false
+    property string frameStatsText: ""
+    function formatFrameStats(data) {
+        const intervals = data && data.intervals ? data.intervals : []
+        const renders = data && data.renders ? data.renders : []
+        if (!intervals.length) return qsTr("No frames captured. Scroll around a bit before stopping.")
+        const sorted = intervals.slice().sort((a, b) => a - b)
+        const avg = intervals.reduce((s, v) => s + v, 0) / intervals.length
+        const fps = avg > 0 ? Math.round(1000 / avg) : 0
+        const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))]
+        const worst = sorted[sorted.length - 1]
+        const slow = intervals.filter(v => v > 16.7).length
+        let out = qsTr("%1 frames · ~%2 fps · avg %3 ms · p95 %4 ms · worst %5 ms · %6 slow")
+            .arg(intervals.length).arg(fps).arg(avg.toFixed(1)).arg(p95.toFixed(1)).arg(worst.toFixed(1)).arg(slow)
+        if (renders.length) {
+            const rAvg = renders.reduce((s, v) => s + v, 0) / renders.length
+            const rWorst = Math.max.apply(null, renders)
+            out += qsTr(" (render avg %1 ms, worst %2 ms)").arg(rAvg.toFixed(1)).arg(rWorst.toFixed(1))
+        }
+        return out
+    }
+
     SettingsGroup {
         title: qsTr("Cache and preloading")
         SettingRow {
@@ -118,6 +140,76 @@ SettingsPane {
     }
 
     SettingsGroup {
+        title: qsTr("Diagnostics")
+        SettingRow {
+            iconName: "stethoscope"
+            title: qsTr("Extension diagnostics")
+            description: qsTr("Inspect source health, network checks and logs.")
+            clickable: true
+            onClicked: Router.openExtensionsDiagnostics()
+        }
+        SettingRow {
+            iconName: "activity"
+            title: qsTr("Crash reports")
+            description: qsTr("View, copy or share saved crash reports.")
+            clickable: true
+            onClicked: {
+                crashReports.file = ""
+                crashReports.open()
+            }
+        }
+        SettingRow {
+            visible: App.platform === "android"
+            iconName: App.batteryRestricted ? "battery-warning" : "check"
+            title: App.batteryRestricted ? qsTr("Battery optimization is on")
+                                         : qsTr("Battery optimization is unrestricted")
+            description: App.batteryRestricted
+                ? qsTr("Android may pause background downloads and update checks.")
+                : qsTr("Background downloads, update checks and reading aloud can keep running.")
+            ScButton {
+                visible: App.batteryRestricted
+                text: qsTr("Allow")
+                onClicked: App.askBatteryUnrestricted()
+            }
+        }
+        SettingRow {
+            iconName: "gauge"
+            title: qsTr("Measure frame times")
+            description: pane.measuringFrames
+                ? qsTr("Recording… interact with the app, then tap Stop.")
+                : (pane.frameStatsText || qsTr("Records frame intervals and render times until stopped."))
+            ScButton {
+                text: pane.measuringFrames ? qsTr("Stop") : qsTr("Start")
+                variant: pane.measuringFrames ? "primary" : "ghost"
+                onClicked: {
+                    if (!pane.measuringFrames) {
+                        pane.frameStatsText = ""
+                        pane.measuringFrames = true
+                        App.startFrameTimes()
+                        Router.toast(qsTr("Frame-time recording started"))
+                    } else {
+                        pane.measuringFrames = false
+                        pane.frameStatsText = pane.formatFrameStats(App.stopFrameTimes())
+                    }
+                }
+            }
+        }
+        SettingRow {
+            iconName: "copy"
+            title: qsTr("Copy sanitized diagnostics")
+            description: qsTr("Copies system and app diagnostics with personal paths removed.")
+            ScButton {
+                text: qsTr("Copy")
+                variant: "ghost"
+                onClicked: {
+                    App.copy(App.sanitizeDiagnostics(App.diagnostics()))
+                    Router.toast(qsTr("Diagnostics copied"), "success")
+                }
+            }
+        }
+    }
+
+    SettingsGroup {
         title: qsTr("Reset")
         SettingRow {
             iconName: "rotate-ccw"
@@ -140,6 +232,8 @@ SettingsPane {
             }
         }
     }
+
+    CrashReportsDialog { id: crashReports }
 
     ConfirmDialog {
         id: resetLayoutsDialog

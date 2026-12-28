@@ -220,6 +220,109 @@ Item {
                         }
                     }
                     Item { width: 1; height: 18 }
+                    // Media share bar (comic, novel, anime, music).
+                    Column {
+                        readonly property var parts: {
+                            const s = page.stats
+                            if (!s || !s.total) return []
+                            const comic = Number((s.total.comic && s.total.comic.seconds) || 0)
+                            const novel = Number((s.total.novel && s.total.novel.seconds) || 0)
+                            const anime = Number((s.total.anime && s.total.anime.seconds) || 0)
+                            const music = Number((s.music && s.music.seconds) || 0)
+                            const sum = comic + novel + anime + music
+                            if (sum <= 0) return []
+                            return [
+                                { label: qsTr("Comics"), seconds: comic, color: Theme.accent },
+                                { label: qsTr("Novels"), seconds: novel, color: Theme.mix(Theme.accent, "#34d399", 0.65) },
+                                { label: qsTr("Shows"), seconds: anime, color: Theme.mix(Theme.accent, "#60a5fa", 0.65) },
+                                { label: qsTr("Music"), seconds: music, color: Theme.mix(Theme.accent, "#fbbf24", 0.65) }
+                            ].filter(p => p.seconds > 0).map(p => Object.assign(p, { share: p.seconds / sum }))
+                        }
+                        visible: parts.length > 0
+                        width: parent.width
+                        spacing: 6
+                        Row {
+                            id: mediaBar
+                            width: parent.width
+                            height: 10
+                            spacing: 2
+                            Repeater {
+                                model: parent.parent.parts
+                                Rectangle {
+                                    required property var modelData
+                                    height: mediaBar.height
+                                    width: Math.max(6, (mediaBar.width - Math.max(0, mediaBar.parent.parts.length - 1) * 2) * modelData.share)
+                                    radius: 5
+                                    color: modelData.color
+                                }
+                            }
+                        }
+                        Flow {
+                            width: parent.width
+                            spacing: 12
+                            Repeater {
+                                model: parent.parent.parts
+                                Row {
+                                    required property var modelData
+                                    spacing: 5
+                                    Rectangle { width: 8; height: 8; radius: 4; color: modelData.color; anchors.verticalCenter: parent.verticalCenter }
+                                    Text {
+                                        text: modelData.label + " " + Math.round(modelData.share * 100) + "%"
+                                        color: Theme.textMuted
+                                        font.family: Theme.fontSans
+                                        font.pixelSize: 12
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Item {
+                        width: 1
+                        height: ((page.stats?.genres || []).length > 0 || (page.stats?.author && page.stats.author.name)) ? 14 : 0
+                    }
+                    Flow {
+                        visible: (page.stats?.genres || []).length > 0 || !!(page.stats?.author && page.stats.author.name)
+                        width: parent.width
+                        spacing: 6
+                        Repeater {
+                            model: Array.from(page.stats?.genres || []).slice(0, 5)
+                            Rectangle {
+                                required property var modelData
+                                height: 24
+                                width: genreLbl.implicitWidth + 16
+                                radius: 12
+                                color: Theme.mix(Theme.surface, Theme.text, 0.08)
+                                Text {
+                                    id: genreLbl
+                                    anchors.centerIn: parent
+                                    text: modelData.name || ""
+                                    textFormat: Text.PlainText
+                                    color: Theme.text
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: 11
+                                    font.weight: Font.Medium
+                                }
+                            }
+                        }
+                        Rectangle {
+                            visible: !!(page.stats?.author && page.stats.author.name)
+                            height: 24
+                            width: authorLbl.implicitWidth + 16
+                            radius: 12
+                            color: Theme.alpha(Theme.accent, 0.16)
+                            Text {
+                                id: authorLbl
+                                anchors.centerIn: parent
+                                text: qsTr("Author: %1").arg((page.stats?.author && page.stats.author.name) || "")
+                                textFormat: Text.PlainText
+                                color: Theme.accent
+                                font.family: Theme.fontSans
+                                font.pixelSize: 11
+                                font.weight: Font.DemiBold
+                            }
+                        }
+                    }
+                    Item { width: 1; height: 18 }
                     // Read and watched most.
                     Row {
                         id: most

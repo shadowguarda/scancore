@@ -74,4 +74,21 @@ SettingsPane {
             Toggle { checked: App.settings.updateOnlyCharging === true; onToggled: App.setSetting("updateOnlyCharging", checked) }
         }
     }
+
+    SettingsGroup {
+        title: qsTr("Diagnostics")
+        SettingRow {
+            iconName: "bell"
+            title: qsTr("Send test notification")
+            description: qsTr("Checks that in-app and system notifications are working.")
+            ScButton {
+                text: qsTr("Send test")
+                variant: "tonal"
+                compact: true
+                onClicked: {
+                    Notifications.add("app", qsTr("Test notification"), qsTr("Notifications are working properly."), true, { page: "updates" })
+                }
+            }
+        }
+    }
 }

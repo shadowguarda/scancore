@@ -15,20 +15,41 @@ Item {
     // Available: a language's name, "*" for all of them; its own from the
     // start.
     property string language: ""
+    // Installed quick filter: "all" | "updates" | "untrusted" | "errors"
+    property string statusFilter: "all"
     property bool searching: false
     readonly property Flickable scroller: list
     readonly property bool inUse: query.length > 0
+    readonly property bool showStatusFiltered: tab === "installed" && statusFilter !== "all"
     function search(text) { head.field.text = text }
 
     property var runtimeTask: null
     property var updateTask: null
     property var refreshTask: null
+    property var setupTask: null
     readonly property bool checking: !!refreshTask && refreshTask.loading
 
     readonly property var repositories: { App.dependOn(Extensions.revision); return Extensions.repositories() }
     readonly property var failing: repositories.filter(r => r.error)
     readonly property int installedCount: { App.dependOn(Extensions.revision); return Extensions.installedCount() }
     readonly property bool bare: repositories.length === 0 && installedCount === 0
+    readonly property string checkedLabel: {
+        App.dependOn(Extensions.revision)
+        return Extensions.checkedAt > 0 ? qsTr("Last checked %1").arg(Router.ago(Extensions.checkedAt)) : ""
+    }
+    readonly property var statusRows: {
+        App.dependOn(Extensions.revision)
+        if (page.tab !== "installed" || page.statusFilter === "all") return []
+        const kind = page.media === "comic" ? "mihon" : page.media === "novel" ? "lnreader"
+            : page.media === "anime" ? "aniyomi" : page.media === "music" ? "music" : ""
+        const all = Array.from(Extensions.installedBrief(kind, page.query) || [])
+        return all.filter(function(item) {
+            if (page.statusFilter === "updates") return !!item.update
+            if (page.statusFilter === "untrusted") return item.trusted === false
+            if (page.statusFilter === "errors") return !!item.problem || (item.brokenCount || 0) > 0
+            return true
+        })
+    }
     readonly property var offers: {
         App.dependOn(Extensions.revision, App.settings.showNsfwSources)
         return page.repositories.length ? Extensions.availableSummary() : ({ count: 0, languages: [], own: "" })
@@ -86,6 +107,25 @@ Item {
         App.copy(link)
         Router.toast(qsTr("Setup link copied. Opening it adds your repositories and extensions."), "success")
     }
+    function openImportSetup() {
+        const d = importSetup.get()
+        d.value = ""
+        d.open()
+    }
+    function applySetupLink(rawText) {
+        const parsed = Extensions.readSetupLink(String(rawText || "").trim())
+        if (!parsed || (!parsed.repos?.length && !parsed.packages?.length)) {
+            Router.toast(qsTr("That is not a valid SCANCORE setup link."), "error")
+            return
+        }
+        const task = Extensions.applySetup(parsed.repos || [], parsed.packages || [])
+        setupTask = task
+        task.finished.connect(r => {
+            if (r && r.error) Router.toast(r.error, "error")
+            else Router.toast(qsTr("Added %1 repositories and queued %2 extensions.").arg((r && r.repos) || 0).arg((r && r.queued) || 0), "success")
+        })
+        task.failed.connect(e => Router.toast(e, "error"))
+    }
     function check() {
         const task = Extensions.refreshRepositories()
         refreshTask = task
@@ -133,6 +173,17 @@ Item {
             message: item ? qsTr("It is not signed by a repository you added (key %1…). Extensions run code from the internet on this device; trust only ones you know.").arg(item.signer) : ""
             confirmText: qsTr("Trust")
             onConfirmed: Extensions.trust(item.kind, item.pkg)
+        }
+    }
+    LazyPanel {
+        id: importSetup
+        ConfirmDialog {
+            heading: qsTr("Import setup link")
+            message: qsTr("Paste a SCANCORE extension setup link to add its repositories and install its extensions.")
+            asksText: true
+            placeholder: qsTr("scancore://setup/...")
+            confirmText: qsTr("Import")
+            onConfirmed: page.applySetupLink(value)
         }
     }
     LazyPanel { id: sheet; ExtensionSheet { owner: page } }
@@ -228,7 +279,7 @@ Item {
     ListView {
         id: list
         anchors.fill: parent
-        model: rows
+        model: page.showStatusFiltered ? null : rows
         clip: true
         keyNavigationEnabled: !App.tv
         maximumFlickVelocity: Motion.flickVelocity
@@ -276,6 +327,147 @@ Item {
                         options: [{ text: qsTr("All kinds"), icon: "layers", checked: !page.media, run: () => page.media = "" }]
                             .concat(page.kinds.map(k => ({ text: page.kindLook[k][0], icon: page.kindLook[k][1], checked: page.media === k, run: () => page.media = k })))
                     }
+                }
+            }
+            Item {
+                visible: !page.bare && page.tab === "installed" && page.installedCount > 0
+                width: parent.width
+                height: visible ? statusChips.height + 12 : 0
+                ChipRow {
+                    id: statusChips
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - (checkedText.visible ? checkedText.implicitWidth + Theme.gutter + 12 : 0)
+                    Chip {
+                        text: qsTr("All")
+                        selected: page.statusFilter === "all"
+                        onClicked: page.statusFilter = "all"
+                    }
+                    Chip {
+                        text: qsTr("Updates")
+                        detail: Extensions.updateCount > 0 ? String(Extensions.updateCount) : ""
+                        selected: page.statusFilter === "updates"
+                        onClicked: page.statusFilter = "updates"
+                    }
+                    Chip {
+                        text: qsTr("Untrusted")
+                        selected: page.statusFilter === "untrusted"
+                        onClicked: page.statusFilter = "untrusted"
+                    }
+                    Chip {
+                        text: qsTr("Errors")
+                        selected: page.statusFilter === "errors"
+                        onClicked: page.statusFilter = "errors"
+                    }
+                }
+                Text {
+                    id: checkedText
+                    visible: !Theme.compact && page.checkedLabel.length > 0
+                    anchors.right: parent.right
+                    anchors.rightMargin: Theme.gutter
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: page.checkedLabel
+                    color: Theme.textFaint
+                    font.family: Theme.fontSans
+                    font.pixelSize: Theme.textXs
+                }
+            }
+            Text {
+                visible: !page.bare && Theme.compact && page.checkedLabel.length > 0 && page.tab === "installed"
+                x: Theme.gutter
+                text: page.checkedLabel
+                color: Theme.textFaint
+                font.family: Theme.fontSans
+                font.pixelSize: Theme.textXs
+                bottomPadding: 4
+            }
+            Column {
+                visible: page.showStatusFiltered
+                width: parent.width
+                spacing: 6
+                bottomPadding: 12
+                Repeater {
+                    model: page.statusRows
+                    AbstractButton {
+                        id: sRow
+                        required property var modelData
+                        x: Theme.gutter
+                        width: list.width - 2 * Theme.gutter
+                        height: 60
+                        hoverEnabled: !Theme.touch
+                        onClicked: page.openExtension(modelData)
+                        background: Rectangle {
+                            radius: Theme.radiusLg
+                            color: sRow.hovered || sRow.pressed ? Theme.surface3 : Theme.surface2
+                            border.width: sRow.visualFocus ? 2 : 0
+                            border.color: Theme.accent
+                        }
+                        contentItem: Item {
+                            Icon {
+                                id: sIcon
+                                x: 14
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: page.kindLook[sRow.modelData.media]?.[1] || "puzzle"
+                                size: 20
+                                color: sRow.modelData.problem || (sRow.modelData.brokenCount || 0) > 0 ? Theme.danger
+                                    : sRow.modelData.trusted === false ? Theme.warning : Theme.text
+                            }
+                            Column {
+                                anchors.left: sIcon.right
+                                anchors.leftMargin: 12
+                                anchors.right: sBtn.left
+                                anchors.rightMargin: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 2
+                                Text {
+                                    width: parent.width
+                                    text: sRow.modelData.name || ""
+                                    textFormat: Text.PlainText
+                                    color: Theme.text
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: Theme.textMd
+                                    font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    width: parent.width
+                                    text: sRow.modelData.problem ? sRow.modelData.problem
+                                        : sRow.modelData.trusted === false ? qsTr("Not trusted")
+                                        : sRow.modelData.update ? qsTr("Update available · v%1").arg(sRow.modelData.version || "")
+                                        : (sRow.modelData.brokenCount || 0) > 0 ? qsTr("%n failing source(s)", "", sRow.modelData.brokenCount)
+                                        : ("v" + (sRow.modelData.version || ""))
+                                    textFormat: Text.PlainText
+                                    color: sRow.modelData.problem || (sRow.modelData.brokenCount || 0) > 0 ? Theme.danger
+                                        : sRow.modelData.trusted === false ? Theme.warning : Theme.textMuted
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: Theme.textXs
+                                    elide: Text.ElideRight
+                                }
+                            }
+                            ScButton {
+                                id: sBtn
+                                anchors.right: parent.right
+                                anchors.rightMargin: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                                compact: true
+                                variant: sRow.modelData.update || sRow.modelData.trusted === false ? "primary" : "secondary"
+                                text: sRow.modelData.trusted === false ? qsTr("Trust")
+                                    : sRow.modelData.update ? qsTr("Update") : qsTr("Open")
+                                onClicked: {
+                                    if (sRow.modelData.trusted === false) page.askTrust(sRow.modelData)
+                                    else if (sRow.modelData.update) page.install(sRow.modelData)
+                                    else page.openExtension(sRow.modelData)
+                                }
+                            }
+                        }
+                    }
+                }
+                StateView {
+                    width: list.width
+                    visible: page.showStatusFiltered && page.statusRows.length === 0
+                    empty: visible
+                    emptyTitle: qsTr("No extensions match this filter.")
+                    actionText: qsTr("Show all")
+                    onActed: page.statusFilter = "all"
                 }
             }
             Item { width: 1; height: page.query || page.bare ? 4 : 10 }
@@ -390,7 +582,7 @@ Item {
             StateView {
                 width: list.width
                 within: list
-                visible: !page.bare && rows.count === 0
+                visible: !page.bare && !page.showStatusFiltered && rows.count === 0
                 empty: visible
                 emptyTitle: page.query ? qsTr("No extension matches.") : page.tab === "installed" ? qsTr("Nothing installed yet.")
                     : page.offers.count > 0 ? qsTr("Nothing here in %1").arg(page.languageShown) : qsTr("Every extension is installed.")

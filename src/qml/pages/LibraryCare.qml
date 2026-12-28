@@ -81,6 +81,46 @@ Item {
             PageHeader {
                 title: qsTr("Library health")
                 showBack: true
+                ScButton {
+                    text: qsTr("Refresh")
+                    iconName: "refresh-cw"
+                    variant: "ghost"
+                    compact: true
+                    onClicked: page.reload()
+                }
+            }
+
+            Flow {
+                visible: !page.empty
+                x: Theme.gutter
+                width: column.width - 2 * Theme.gutter
+                spacing: 8
+                Repeater {
+                    model: [
+                        { label: qsTr("Conflicts"), count: page.choices.length, color: Theme.warning },
+                        { label: qsTr("Offline gaps"), count: page.report.gaps.length, color: Theme.accent },
+                        { label: qsTr("Dead sources"), count: page.report.sources.length, color: Theme.danger },
+                        { label: qsTr("Failing"), count: page.report.failing.length, color: Theme.danger },
+                        { label: qsTr("Stalled"), count: page.report.stalled.length, color: Theme.warning },
+                        { label: qsTr("Duplicates"), count: page.report.duplicates.length, color: Theme.textMuted }
+                    ].filter(item => item.count > 0)
+                    Rectangle {
+                        required property var modelData
+                        height: 28
+                        width: chipText.implicitWidth + 20
+                        radius: 14
+                        color: Theme.alpha(modelData.color, 0.14)
+                        Text {
+                            id: chipText
+                            anchors.centerIn: parent
+                            text: modelData.label + ": " + modelData.count
+                            color: modelData.color
+                            font.family: Theme.fontSans
+                            font.pixelSize: Theme.textXs
+                            font.weight: Font.DemiBold
+                        }
+                    }
+                }
             }
 
             Repeater {

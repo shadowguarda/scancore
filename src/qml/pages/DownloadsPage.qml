@@ -59,6 +59,21 @@ Item {
     onSongCountChanged: if (measured) again.restart()
     Timer { id: again; interval: 1500; onTriggered: page.spaceTask = Downloads.space() }
     readonly property int failedCount: items.filter(i => i.status === "failed").length
+    readonly property int queueRemainingCount: items.filter(i => i.status !== "done" && i.status !== "failed").length
+    property string searchFilter: ""
+    property string sortBy: "size" // "size" | "title" | "chapters" | "recent"
+    property var epubTask: null
+
+    function exportNovel(g) {
+        const task = Downloads.exportEpub(g.seriesId)
+        epubTask = task
+        task.finished.connect(r => {
+            if (r && r.shared) Router.toast(qsTr("EPUB ready to share"), "success")
+            else if (r && r.path) Router.toast(qsTr("EPUB exported to %1").arg(r.path), "success")
+            else Router.toast(qsTr("EPUB exported"), "success")
+        })
+        task.failed.connect(e => Router.toast(e, "error"))
+    }
 
     // One per series. (Those of Mihon's folder are one row each already.)
     function grouped(list) {
@@ -78,7 +93,28 @@ Item {
     readonly property bool any: items.length > 0 || songs.length > 0 || KeptSongs.pending > 0
     readonly property string shown: medias.indexOf(media) >= 0 ? media : medias[0] || ""
     function sizeOf(g) { return space && !g.first.linked ? Number(space.series[g.seriesId] || 0) : 0 }
-    readonly property var series: kept.filter(g => (g.first.media || "comic") === shown).map(g => ({ g: g, size: sizeOf(g) })).sort((a, b) => b.size - a.size)
+    function newestOf(g) {
+        let max = 0
+        for (const it of g.items) {
+            const t = it.createdAt ? new Date(it.createdAt).getTime() : 0
+            if (!isNaN(t) && t > max) max = t
+        }
+        return max
+    }
+    readonly property var series: {
+        const q = searchFilter.trim().toLowerCase()
+        const rows = kept
+            .filter(g => (g.first.media || "comic") === shown)
+            .filter(g => !q || String(g.first.seriesTitle || "").toLowerCase().includes(q) || String(g.first.source || "").toLowerCase().includes(q))
+            .map(g => ({ g: g, size: sizeOf(g), count: g.first.linked || g.items.length, recent: newestOf(g) }))
+        rows.sort(function(a, b) {
+            if (sortBy === "title") return String(a.g.first.seriesTitle || "").localeCompare(String(b.g.first.seriesTitle || ""))
+            if (sortBy === "chapters") return (b.count - a.count) || (b.size - a.size)
+            if (sortBy === "recent") return (b.recent - a.recent) || (b.size - a.size)
+            return b.size - a.size
+        })
+        return rows
+    }
 
     property var expanded: ({})
     // The one opened last: what is in it comes in softly.
@@ -448,6 +484,57 @@ Item {
                 RoundButton { visible: page.wide && !App.mobile; iconName: "folder-open"; tip: qsTr("Open folder"); onClicked: App.openFolder(Downloads.folder()) }
             }
             Item { width: 1; height: page.any ? 12 : 0 }
+            Rectangle {
+                visible: page.failedCount > 0
+                x: Theme.gutter
+                width: parent.width - 2 * Theme.gutter
+                height: visible ? failedRow.implicitHeight + 18 : 0
+                radius: Theme.radiusLg
+                color: Theme.alpha(Theme.danger, 0.12)
+                border.width: 1
+                border.color: Theme.alpha(Theme.danger, 0.35)
+                Flow {
+                    id: failedRow
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.margins: 12
+                    spacing: 10
+                    Text {
+                        text: page.failedCount === 1 ? qsTr("1 download failed") : qsTr("%1 downloads failed").arg(page.failedCount)
+                        color: Theme.danger
+                        font.family: Theme.fontSans
+                        font.pixelSize: Theme.textSm
+                        font.weight: Font.DemiBold
+                        height: 30
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    ScButton {
+                        text: qsTr("Retry all")
+                        iconName: "refresh-cw"
+                        variant: "primary"
+                        compact: true
+                        onClicked: Downloads.retryFailed()
+                    }
+                    ScButton {
+                        text: qsTr("Clear failed")
+                        iconName: "x"
+                        variant: "ghost"
+                        compact: true
+                        onClicked: Downloads.clearFinished()
+                    }
+                }
+            }
+            Item { width: 1; height: page.failedCount > 0 ? 10 : 0 }
+            Text {
+                visible: page.queueRemainingCount > 0
+                x: Theme.gutter
+                text: page.queueRemainingCount === 1 ? qsTr("1 item remaining in queue") : qsTr("%1 items remaining in queue").arg(page.queueRemainingCount)
+                color: Theme.textMuted
+                font.family: Theme.fontSans
+                font.pixelSize: Theme.textXs
+                bottomPadding: 6
+            }
             Item {
                 visible: page.any
                 x: Theme.gutter
@@ -470,6 +557,32 @@ Item {
                     .filter(o => page.medias.indexOf(o.value) >= 0)
                 value: page.shown
                 onPicked: value => page.media = value
+            }
+            Row {
+                visible: page.medias.length > 0 && page.measured && page.shown !== "music"
+                x: Theme.gutter
+                width: parent.width - 2 * Theme.gutter
+                topPadding: 8
+                bottomPadding: 4
+                spacing: 10
+                InlineField {
+                    width: Math.max(120, parent.width - sortSelect.width - 10)
+                    placeholderText: qsTr("Filter downloaded series…")
+                    text: page.searchFilter
+                    onTextChanged: page.searchFilter = text
+                }
+                Select {
+                    id: sortSelect
+                    width: Theme.compact ? 128 : 150
+                    model: [
+                        { value: "size", label: qsTr("Size") },
+                        { value: "title", label: qsTr("Title") },
+                        { value: "chapters", label: qsTr("Chapters") },
+                        { value: "recent", label: qsTr("Recent") }
+                    ]
+                    value: page.sortBy
+                    onPicked: (v) => page.sortBy = String(v)
+                }
             }
             Item { width: 1; height: 4 }
             StateView {
@@ -523,10 +636,14 @@ Item {
                             lit: page.columns > 1 && page.expanded[g.key] === true
                             detail: page.countText(g) + (g.first.linked ? " · " + qsTr("Linked folder") : "")
                             tail: offers || !modelData.size ? "" : App.formatBytes(modelData.size)
-                            menuFor: (item, anchor, x, y) => menu.openAt(anchor, x, y, [{ text: qsTr("Open series"), icon: "book-open", run: () => page.openSeries(g, row.coverItem) }, null,
-                                g.first.linked ? { text: qsTr("Unlink downloads and keep the files"), icon: "x", run: () => page.drop(g) } : { text: qsTr("Delete all"), icon: "trash", danger: true, run: () => page.drop(g) }])
+                            menuFor: (item, anchor, x, y) => menu.openAt(anchor, x, y, [
+                                { text: qsTr("Open series"), icon: "book-open", run: () => page.openSeries(g, row.coverItem) },
+                                (g.first.media === "novel" ? { text: qsTr("Export EPUB"), icon: "download", run: () => page.exportNovel(g) } : undefined),
+                                null,
+                                g.first.linked ? { text: qsTr("Unlink downloads and keep the files"), icon: "x", run: () => page.drop(g) } : { text: qsTr("Delete all"), icon: "trash", danger: true, run: () => page.drop(g) }].filter(x => x !== undefined))
                             onOpened: page.toggle(g.key)
                             IconButton { visible: row.offers; iconName: "book-open"; tip: qsTr("Open series"); onClicked: page.openSeries(row.g, row.coverItem) }
+                            IconButton { visible: row.offers && row.g.first.media === "novel"; iconName: "download"; tip: qsTr("Export EPUB"); onClicked: page.exportNovel(row.g) }
                             IconButton { visible: row.offers; iconName: row.g.first.linked ? "x" : "trash"; tip: row.g.first.linked ? qsTr("Unlink downloads and keep the files") : qsTr("Delete all"); onClicked: page.drop(row.g) }
                         }
                     }
@@ -540,6 +657,7 @@ Item {
                     bottomPadding: 6
                     spacing: 8
                     ScButton { compact: true; iconName: "book-open"; text: qsTr("Open series"); onClicked: page.openSeries(line.modelData.g, null) }
+                    ScButton { visible: line.modelData.g.first.media === "novel"; compact: true; variant: "tonal"; iconName: "download"; text: qsTr("Export EPUB"); onClicked: page.exportNovel(line.modelData.g) }
                     ScButton { compact: true; variant: "ghost"; text: line.modelData.g.first.linked ? qsTr("Unlink") : qsTr("Delete all"); onClicked: page.drop(line.modelData.g) }
                 }
             }

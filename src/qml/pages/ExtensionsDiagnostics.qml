@@ -225,18 +225,50 @@ Item {
             }
 
             SettingsGroup {
+                id: hostLogGroup
                 x: Theme.gutter
                 width: parent.width - 2 * Theme.gutter
                 visible: (page.report.log || "").length > 0
                 activeFocusOnTab: App.tv
                 title: qsTr("Host log")
                 note: qsTr("The end of extensions/host.log.")
+                property string logFilter: ""
+                readonly property string filteredLog: {
+                    const raw = page.report.log || ""
+                    const q = logFilter.trim().toLowerCase()
+                    if (!q) return raw
+                    return raw.split("\n").filter(line => line.toLowerCase().includes(q)).join("\n")
+                }
+                Row {
+                    x: 16
+                    width: parent.width - 32
+                    topPadding: 10
+                    spacing: 8
+                    InlineField {
+                        id: logFilterField
+                        width: Math.max(120, parent.width - copyLogBtn.width - 8)
+                        placeholderText: qsTr("Filter log lines…")
+                        onTextChanged: hostLogGroup.logFilter = text
+                    }
+                    ScButton {
+                        id: copyLogBtn
+                        text: qsTr("Copy log")
+                        iconName: "copy"
+                        variant: "tonal"
+                        compact: true
+                        anchors.verticalCenter: logFilterField.verticalCenter
+                        onClicked: {
+                            App.copy(hostLogGroup.filteredLog || page.report.log || "")
+                            Router.toast(qsTr("Host log copied"), "success")
+                        }
+                    }
+                }
                 Text {
                     x: 16
                     width: parent.width - 32
-                    topPadding: 12
+                    topPadding: 10
                     bottomPadding: 12
-                    text: page.report.log || ""
+                    text: hostLogGroup.filteredLog || qsTr("No lines match this filter.")
                     color: Theme.textMuted
                     font.family: Theme.fontMono
                     font.pixelSize: Theme.textXs

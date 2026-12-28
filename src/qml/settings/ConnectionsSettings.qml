@@ -119,6 +119,21 @@ SettingsPane {
                 onToggled: { App.setSetting("trackerPull", checked); if (checked) Trackers.pull() }
             }
         }
+        SettingRow {
+            visible: Trackers.anyConnected
+            iconName: "refresh-cw"
+            title: qsTr("Sync trackers now")
+            description: qsTr("Pulls your latest progress from connected trackers.")
+            ScButton {
+                text: qsTr("Sync now")
+                variant: "tonal"
+                compact: true
+                onClicked: {
+                    Trackers.pull()
+                    Router.toast(qsTr("Syncing trackers…"))
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------ songs played

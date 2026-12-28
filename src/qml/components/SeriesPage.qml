@@ -174,6 +174,10 @@ Item {
         { label: qsTr("Status"), value: Router.word(shown.status) },
         { label: side ? qsTr("Rating") : qsTr("Type"), value: side ? rated : Router.word(series.type) },
         { label: side ? qsTr("Type") : qsTr("Rating"), value: side ? Router.word(series.type) : rated },
+        { label: qsTr("Progress"), value: chapters.length > 0 ? (() => {
+            const done = chapters.filter(c => isRead(c)).length
+            return qsTr("%1 / %2 (%3%)").arg(done).arg(chapters.length).arg(Math.round(done * 100 / chapters.length))
+        })() : "" },
         { label: qsTr("Left to read"), value: timeLeft },
         { label: qsTr("Time read"), value: timeRead },
         { label: qsTr("Source"), value: sourceName }
@@ -225,6 +229,8 @@ Item {
     function openMore(anchor) {
         if (sourceless) return moreMenu.openAt(anchor, [
             quick[0], Router.recommendEntry(Object.assign({}, series)),
+            { visible: !!(shown.title || series.title || ""), icon: "copy", text: qsTr("Copy title"), run: () => { App.copy(shown.title || series.title || ""); Router.toast(qsTr("Title copied"), "success") } },
+            { visible: !!summary.catalogUrl, icon: "link", text: qsTr("Copy link"), run: () => { App.copy(summary.catalogUrl); Router.toast(qsTr("Link copied"), "success") } },
             { icon: "refresh-cw", text: qsTr("Refresh"), run: () => { task = load() } }
         ])
         const novel = media === "novel"
@@ -246,6 +252,8 @@ Item {
             { visible: !onlineOnly && novel && chapters.length > 0, icon: "file-text", text: epubPending ? qsTr("Downloading for the EPUB…") : qsTr("Save as EPUB"),
               run: (from) => epubMenu(from) },
             saved && !local ? Router.muteEntry(seriesId) : { visible: false },
+            { visible: !!(shown.title || series.title || ""), icon: "copy", text: qsTr("Copy title"), run: () => { App.copy(shown.title || series.title || ""); Router.toast(qsTr("Title copied"), "success") } },
+            { visible: !local && !!url, icon: "link", text: qsTr("Copy link"), run: () => copyWebsite() },
             { icon: "pencil", text: qsTr("Edit details"), run: () => editDetails.get().start(shown, seriesId, coverReferer) },
             // Retro: a tile for it on the hub.
             { visible: Theme.retro, icon: pinned ? "pin-off" : "pin", text: pinned ? qsTr("Unpin from the hub") : qsTr("Pin to the hub"),
@@ -254,6 +262,16 @@ Item {
             { icon: "refresh-cw", text: qsTr("Refresh"), run: () => { task = load() } },
             { visible: saved, icon: "trash", text: qsTr("Remove from library"), danger: true, run: () => toggleSave() }
         ])
+    }
+    function copyWebsite() {
+        if (/^https?:/.test(url)) {
+            App.copy(url)
+            Router.toast(qsTr("Link copied"), "success")
+            return
+        }
+        const found = media === "novel" ? Novels.webUrl(url) : Comics.webUrl(url)
+        found.finished.connect((link) => { App.copy(link); Router.toast(qsTr("Link copied"), "success") })
+        found.failed.connect((error) => Router.toast(error, "error"))
     }
     function openWebsite() {
         if (sourceless) return App.openUrl(summary.catalogUrl)

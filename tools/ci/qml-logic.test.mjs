@@ -95,6 +95,31 @@ function extractStringArrayProp(src, propName) {
   return vm.runInNewContext(match[1])
 }
 
+function extractObjectProp(src, propName) {
+  const re = new RegExp(`readonly\\s+property\\s+var\\s+${propName}:\\s*(\\(\\{[\\s\\S]*?\\}\\))`)
+  const match = re.exec(src)
+  assert.ok(match, `Could not find object property ${propName}`)
+  return vm.runInNewContext(match[1])
+}
+
+function extractBlockProp(src, propName) {
+  const re = new RegExp(`readonly\\s+property\\s+\\w+\\s+${propName}:\\s*\\{`)
+  const match = re.exec(src)
+  assert.ok(match, `Could not find block property ${propName}`)
+  let i = match.index + match[0].length - 1
+  const start = i
+  let depth = 0
+  while (i < src.length) {
+    if (src[i] === '{') depth++
+    else if (src[i] === '}') {
+      depth--
+      if (depth === 0) return `(() => ${src.slice(start, i + 1)})()`
+    }
+    i++
+  }
+  throw new Error(`Unterminated block property ${propName}`)
+}
+
 function qtColor(hex) {
   if (typeof hex !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(hex)) {
     throw new Error(`Unexpected color in Qt.color shim: ${hex}`)
@@ -113,7 +138,8 @@ function loadPageLayout(initialSettings = {}) {
     'stored', 'save', 'reset', '_isUnsafeKey', '_stripCtrl', '_utf8Length',
     'sanitizeLayout', 'exportLayout', 'importLayout',
     '_savedKey', 'savedLayouts', '_writeSavedLayouts',
-    'saveNamedLayout', 'applyNamedLayout', 'deleteNamedLayout'
+    'saveNamedLayout', 'applyNamedLayout', 'deleteNamedLayout',
+    'renameNamedLayout', 'duplicateNamedLayout'
   ].map(name => extractFunction(src, name)).join('\n\n')
 
   const settings = { ...initialSettings }
@@ -159,8 +185,10 @@ function loadThemePresetsPanel(initialSettings = {}) {
   const src = readQml('src/qml/settings/ThemePresetsPanel.qml')
   const theme = loadThemeHelpers()
   const fns = [
-    'parsePresets', 'writePresets', 'sanitizeName',
-    'sanitizeSettings', 'utf8Length', 'importPreset'
+    'parsePresets', 'writePresets', 'captureCurrent', 'savePreset',
+    'renamePreset', 'duplicatePreset', 'updatePresetFromCurrent',
+    'sanitizeName', 'sanitizeSettings', 'utf8Length', 'importPreset',
+    'summaryText'
   ].map(name => extractFunction(src, name)).join('\n\n')
 
   const settings = { ...initialSettings }
@@ -169,6 +197,7 @@ function loadThemePresetsPanel(initialSettings = {}) {
     maxPresets: extractIntProp(src, 'maxPresets'),
     maxPayloadBytes: extractIntProp(src, 'maxPayloadBytes'),
     presetKeys: extractStringArrayProp(src, 'presetKeys'),
+    nameField: { text: '' },
     qsTr: (s) => ({
       arg: (v) => s.replace('%1', String(v)),
       toString: () => s
@@ -192,6 +221,81 @@ function loadThemePresetsPanel(initialSettings = {}) {
   vm.createContext(ctx)
   vm.runInContext(fns, ctx)
   return { ctx, settings, toasts }
+}
+
+function loadMotion(initialSettings = {}) {
+  const src = readQml('src/qml/theme/Motion.qml')
+  const scaleMatch = /readonly\s+property\s+real\s+scale:\s*([^\n]+)/.exec(src)
+  assert.ok(scaleMatch, 'Could not find property scale in Motion.qml')
+  const intensityExpr = extractBlockProp(src, 'motionIntensity')
+  const transitionExpr = extractBlockProp(src, 'transitionStyle')
+  const fns = ['ms', 'stagger', 'staggerMs', 'pulseScale']
+    .map(name => extractFunction(src, name)).join('\n\n')
+
+  const settings = { ...initialSettings }
+  const ctx = {
+    App: { settings }
+  }
+  vm.createContext(ctx)
+  Object.defineProperty(ctx, 'reduced', {
+    get() { return settings.reducedMotion === true || settings.eink === true }
+  })
+  Object.defineProperty(ctx, 'scale', {
+    get() { return vm.runInContext(scaleMatch[1], ctx) }
+  })
+  Object.defineProperty(ctx, 'motionIntensity', {
+    get() { return vm.runInContext(intensityExpr, ctx) }
+  })
+  Object.defineProperty(ctx, 'transitionStyle', {
+    get() { return vm.runInContext(transitionExpr, ctx) }
+  })
+  vm.runInContext(fns, ctx)
+  return { ctx, settings }
+}
+
+function loadReadingPreset(initialSettings = {}, media = 'comic') {
+  const src = readQml('src/qml/components/ReadingPreset.qml')
+  const fns = [
+    'known', 'isBlockedKey', 'cleanText', 'utf8Length', 'sanitizePrefs',
+    'change', 'update', 'pick', 'add', 'duplicate',
+    'exportJson', 'importJson', 'remove'
+  ].map(name => extractFunction(src, name)).join('\n\n')
+
+  const settings = { ...initialSettings }
+  const ctx = {
+    media,
+    kind: '',
+    series: {},
+    own: '',
+    maxJsonBytes: extractIntProp(src, 'maxJsonBytes'),
+    maxPresets: extractIntProp(src, 'maxPresets'),
+    allowedComicKeys: extractObjectProp(src, 'allowedComicKeys'),
+    allowedNovelKeys: extractObjectProp(src, 'allowedNovelKeys'),
+    qsTr: (s) => ({
+      arg: (v) => s.replace('%1', String(v)),
+      toString: () => s
+    }),
+    App: {
+      settings,
+      setSetting(k, v) { settings[k] = v }
+    },
+    Library: {
+      seriesSettings() { return {} },
+      setSeriesSetting() {}
+    }
+  }
+  Object.defineProperty(ctx, 'all', {
+    get() { return Array.from(settings.readerPresets || []).filter(p => p.media === ctx.media) }
+  })
+  Object.defineProperty(ctx, 'ofKind', {
+    get() {
+      const id = ctx.kind ? (settings.readerPresetFor || {})[ctx.kind] || '' : ''
+      return ctx.known(id) ? id : ''
+    }
+  })
+  vm.createContext(ctx)
+  vm.runInContext(fns, ctx)
+  return { ctx, settings }
 }
 
 test('PageLayout.sanitizeLayout strips control chars, blocks proto keys, dedupes order/extras, drops empty extras, allowlists feed', () => {
@@ -460,3 +564,392 @@ test('ThemePresetsPanel.importPreset rejects invalid settings wrapper without fa
   assert.equal(settings.localPresets, undefined)
 })
 
+test('PageLayout.renameNamedLayout handles happy path, case-insensitivity, control chars, empty, and duplicates', () => {
+  const { ctx, settings } = loadPageLayout({
+    homeLayouts: JSON.stringify([
+      { name: 'Library First', layout: { order: ['library', 'continue'] } },
+      { name: 'Minimal', layout: { order: ['continue'] } }
+    ])
+  })
+
+  // Empty / whitespace / control-only rejected
+  assert.equal(ctx.renameNamedLayout('home', 'Minimal', ''), false)
+  assert.equal(ctx.renameNamedLayout('home', 'Minimal', '   \u0000\u001f  '), false)
+  assert.equal(ctx.renameNamedLayout('home', '', 'Other'), false)
+  assert.equal(ctx.renameNamedLayout('home', 'DoesNotExist', 'Other'), false)
+
+  // Duplicate conflict (case-insensitive) rejected
+  assert.equal(ctx.renameNamedLayout('home', 'Minimal', 'library first'), false)
+  assert.equal(ctx.savedLayouts('home')[1].name, 'Minimal')
+
+  // Case-insensitive match + control char stripping on new name
+  assert.equal(ctx.renameNamedLayout('home', 'MINIMAL', '  Focus\u0007Mode  '), true)
+  const after = ctx.savedLayouts('home')
+  assert.equal(after[1].name, 'FocusMode')
+  assert.deepEqual(JSON.parse(JSON.stringify(after[1].layout)), { order: ['continue'] })
+
+  // Renaming an entry to different casing of its own name succeeds
+  assert.equal(ctx.renameNamedLayout('home', 'focusmode', 'FOCUSMODE'), true)
+  assert.equal(ctx.savedLayouts('home')[1].name, 'FOCUSMODE')
+  assert.equal(JSON.parse(settings.homeLayouts).length, 2)
+})
+
+test('PageLayout.duplicateNamedLayout generates unique suffixes, enforces 32-cap, and preserves deep layout fields', () => {
+  const deepLayout = {
+    order: ['continue', 'trending'],
+    hidden: { popular: true },
+    removed: { wtr: false },
+    look: {
+      continue: {
+        style: 'tiles',
+        size: 'large',
+        count: 12,
+        subtitles: false,
+        progress: true,
+        columns: 3,
+        spacing: 'spacious',
+        coverShape: 'wide',
+        background: 'glass',
+        feed: 'library',
+        title: 'Reading'
+      }
+    },
+    extras: [{ key: 'src:demo:latest', source: 'demo', listing: 'latest', label: 'Demo · Latest' }]
+  }
+  const { ctx } = loadPageLayout({
+    homeLayouts: JSON.stringify([{ name: 'Studio', layout: deepLayout }])
+  })
+
+  // Missing / blank returns ""
+  assert.equal(ctx.duplicateNamedLayout('home', ''), '')
+  assert.equal(ctx.duplicateNamedLayout('home', 'Missing'), '')
+
+  // Case-insensitive match and unique suffixes
+  const firstCopy = ctx.duplicateNamedLayout('home', 'studio')
+  assert.equal(firstCopy, 'Studio copy')
+  const secondCopy = ctx.duplicateNamedLayout('home', 'STUDIO')
+  assert.equal(secondCopy, 'Studio copy 2')
+
+  // Deep fields preserved accurately
+  const savedCopy = ctx.savedLayouts('home').find(x => x.name === firstCopy)
+  assert.ok(savedCopy)
+  assert.deepEqual(JSON.parse(JSON.stringify(savedCopy.layout)), deepLayout)
+
+  // Long name truncated cleanly to 40 chars with suffix
+  const longName = 'A'.repeat(40)
+  ctx.saveNamedLayout('home', longName)
+  const longCopy = ctx.duplicateNamedLayout('home', longName)
+  assert.ok(longCopy.length <= 40)
+  assert.ok(longCopy.endsWith(' copy'))
+
+  // 32-layout cap enforced
+  for (let i = 0; i < 35; i++) {
+    ctx.duplicateNamedLayout('home', 'Studio')
+  }
+  assert.equal(ctx.savedLayouts('home').length, 32)
+})
+
+test('ThemePresetsPanel preserves version: 1 and stays backward compatible with legacy presets lacking version', () => {
+  const legacy = [
+    { id: 'legacy-1', name: 'OldTheme', settings: { theme: 'dark', accent: 'emerald' } }
+  ]
+  const { ctx, settings } = loadThemePresetsPanel({
+    theme: 'black',
+    accent: 'violet',
+    motionSpeed: 'snappy',
+    motionIntensity: 'subtle',
+    transitionStyle: 'scale',
+    localPresets: JSON.stringify(legacy)
+  })
+
+  // Legacy preset lacking version parses cleanly
+  const initial = ctx.parsePresets(settings.localPresets)
+  assert.equal(initial.length, 1)
+  assert.equal(initial[0].version, undefined)
+
+  // savePreset stamps version: 1
+  ctx.nameField.text = 'Modern'
+  ctx.savePreset()
+  let list = JSON.parse(settings.localPresets)
+  assert.equal(list[0].name, 'Modern')
+  assert.equal(list[0].version, 1)
+  assert.equal(list[0].settings.motionSpeed, 'snappy')
+  assert.equal(list[0].settings.motionIntensity, 'subtle')
+  assert.equal(list[0].settings.transitionStyle, 'scale')
+
+  // renamePreset backfills version: 1 on legacy entry
+  assert.equal(ctx.renamePreset('legacy-1', 'Renamed\u0007Legacy'), true)
+  list = JSON.parse(settings.localPresets)
+  const renamed = list.find(p => p.id === 'legacy-1')
+  assert.equal(renamed.name, 'Renamed Legacy')
+  assert.equal(renamed.version, 1)
+
+  // duplicatePreset stamps version: 1
+  const dupName = ctx.duplicatePreset(renamed)
+  assert.equal(dupName, 'Renamed Legacy copy')
+  list = JSON.parse(settings.localPresets)
+  const dup = list.find(p => p.name === dupName)
+  assert.equal(dup.version, 1)
+  assert.deepEqual(dup.settings, { theme: 'dark', accent: 'emerald' })
+
+  // updatePresetFromCurrent stamps version: 1
+  settings.motionIntensity = 'off'
+  assert.equal(ctx.updatePresetFromCurrent(dup.id), true)
+  list = JSON.parse(settings.localPresets)
+  const updated = list.find(p => p.id === dup.id)
+  assert.equal(updated.version, 1)
+  assert.equal(updated.settings.motionIntensity, 'off')
+
+  // importPreset stamps version: 1
+  assert.equal(ctx.importPreset(JSON.stringify({ name: 'Imported', settings: { transitionStyle: 'none' } })), true)
+  list = JSON.parse(settings.localPresets)
+  assert.equal(list[0].version, 1)
+  assert.deepEqual(list[0].settings, { transitionStyle: 'none' })
+})
+
+test('ThemePresetsPanel.sanitizeSettings allowlists motionSpeed, motionIntensity, and transitionStyle scale/none', () => {
+  const { ctx } = loadThemePresetsPanel()
+
+  for (const speed of ['relaxed', 'default', 'snappy']) {
+    assert.deepEqual({ ...ctx.sanitizeSettings({ motionSpeed: speed }) }, { motionSpeed: speed })
+  }
+  for (const intensity of ['full', 'subtle', 'off']) {
+    assert.deepEqual({ ...ctx.sanitizeSettings({ motionIntensity: intensity }) }, { motionIntensity: intensity })
+  }
+  for (const style of ['slide', 'fade', 'minimal', 'scale', 'none']) {
+    assert.deepEqual({ ...ctx.sanitizeSettings({ transitionStyle: style }) }, { transitionStyle: style })
+  }
+
+  // Invalid values dropped / return null when nothing valid remains
+  assert.equal(ctx.sanitizeSettings({ motionSpeed: 'turbo' }), null)
+  assert.equal(ctx.sanitizeSettings({ motionIntensity: 'extreme' }), null)
+  assert.equal(ctx.sanitizeSettings({ transitionStyle: 'zoom' }), null)
+  assert.equal(ctx.sanitizeSettings({ motionSpeed: 123, motionIntensity: false, transitionStyle: [] }), null)
+
+  // Mixed payload keeps only valid allowlisted keys
+  const mixed = ctx.sanitizeSettings({
+    theme: 'dark',
+    motionSpeed: 'relaxed',
+    motionIntensity: 'invalid',
+    transitionStyle: 'scale',
+    __proto__: 'evil'
+  })
+  assert.deepEqual({ ...mixed }, {
+    theme: 'dark',
+    motionSpeed: 'relaxed',
+    transitionStyle: 'scale'
+  })
+
+  // summaryText surfaces non-default transitionStyle and motionIntensity
+  assert.equal(ctx.summaryText({
+    settings: { visualStyle: 'yugen', theme: 'dark', transitionStyle: 'scale', motionIntensity: 'subtle' },
+    createdAt: '2026-12-28T00:00:00Z'
+  }), 'yugen · dark · scale · subtle · 2026-12-28')
+  assert.equal(ctx.summaryText({
+    settings: { visualStyle: 'default', theme: 'light', transitionStyle: 'slide', motionIntensity: 'full' }
+  }), 'light')
+})
+
+test('Motion helpers respect motionIntensity, transitionStyle, motionSpeed, and reduced motion', () => {
+  const { ctx, settings } = loadMotion()
+
+  // Defaults
+  assert.equal(ctx.motionIntensity, 'full')
+  assert.equal(ctx.transitionStyle, 'slide')
+  assert.equal(ctx.scale, 1)
+  assert.equal(ctx.ms(100), 100)
+  assert.equal(ctx.stagger(2), 48)
+  assert.equal(ctx.staggerMs(3), 48)
+  assert.equal(ctx.pulseScale(true), 0.96)
+  assert.equal(ctx.pulseScale(false), 1.0)
+
+  // Invalid values fall back safely
+  settings.motionIntensity = 'bogus'
+  settings.transitionStyle = 'flip'
+  assert.equal(ctx.motionIntensity, 'full')
+  assert.equal(ctx.transitionStyle, 'slide')
+
+  // Allowlisted transition styles
+  for (const style of ['slide', 'fade', 'minimal', 'scale', 'none']) {
+    settings.transitionStyle = style
+    assert.equal(ctx.transitionStyle, style)
+  }
+
+  // Subtle intensity + snappy speed
+  settings.motionIntensity = 'subtle'
+  settings.motionSpeed = 'snappy'
+  assert.equal(ctx.motionIntensity, 'subtle')
+  assert.equal(ctx.scale, 0.7)
+  assert.equal(ctx.ms(100), 70)
+  assert.equal(ctx.stagger(2), Math.round(24 * 0.7))
+  assert.equal(ctx.staggerMs(3), 24)
+  assert.equal(ctx.pulseScale(true), 0.985)
+
+  // Off intensity collapses stagger & pulse while preserving base ms
+  settings.motionIntensity = 'off'
+  settings.motionSpeed = 'relaxed'
+  assert.equal(ctx.motionIntensity, 'off')
+  assert.equal(ctx.scale, 1.35)
+  assert.equal(ctx.stagger(5), 0)
+  assert.equal(ctx.staggerMs(4), 0)
+  assert.equal(ctx.pulseScale(true), 1.0)
+
+  // reducedMotion / eink collapses everything to 0 / 1.0
+  settings.motionIntensity = 'full'
+  settings.reducedMotion = true
+  assert.equal(ctx.ms(240), 0)
+  assert.equal(ctx.stagger(5), 0)
+  assert.equal(ctx.staggerMs(3), 0)
+  assert.equal(ctx.pulseScale(true), 1.0)
+  settings.reducedMotion = false
+  settings.eink = true
+  assert.equal(ctx.ms(240), 0)
+  assert.equal(ctx.pulseScale(true), 1.0)
+})
+
+test('ReadingPreset.sanitizePrefs filters proto keys, strips control chars, clamps bounds, and rejects invalid types', () => {
+  const { ctx: comic } = loadReadingPreset({}, 'comic')
+  const rawComic = JSON.parse(`{
+    "__proto__": { "evil": true },
+    "constructor": "bad",
+    "prototype": "bad",
+    "readerMode": "strip\\u0007",
+    "readerDirection": "diagonal",
+    "readerGap": 999,
+    "readerWidth": 100,
+    "readerCrop": "yes",
+    "readerSplitWide": true,
+    "readerProgressBar": "controls",
+    "novelTheme": "sepia"
+  }`)
+  const cleanComic = comic.sanitizePrefs(rawComic, 'comic')
+  assert.deepEqual({ ...cleanComic }, {
+    readerMode: 'strip',
+    readerGap: 40,
+    readerWidth: 360,
+    readerSplitWide: true,
+    readerProgressBar: 'controls'
+  })
+  assert.equal(Object.prototype.hasOwnProperty.call(cleanComic, '__proto__'), false)
+  assert.equal(Object.prototype.hasOwnProperty.call(cleanComic, 'novelTheme'), false)
+  assert.deepEqual({ ...comic.sanitizePrefs(null, 'comic') }, {})
+  assert.deepEqual({ ...comic.sanitizePrefs(['strip'], 'comic') }, {})
+  assert.deepEqual({ ...comic.sanitizePrefs({ readerGap: 'abc', readerWidth: NaN, readerCrop: 1 }, 'comic') }, {})
+
+  const { ctx: novel } = loadReadingPreset({}, 'novel')
+  const cleanNovel = novel.sanitizePrefs({
+    novelTheme: 'sepia',
+    novelFont: 'Comic Sans',
+    novelSize: 99,
+    novelLineHeight: 0.5,
+    novelJustify: true,
+    novelDim: 2.0,
+    readerMode: 'paged'
+  }, 'novel')
+  assert.deepEqual({ ...cleanNovel }, {
+    novelTheme: 'sepia',
+    novelSize: 34,
+    novelLineHeight: 1.2,
+    novelJustify: true,
+    novelDim: 0.8
+  })
+})
+
+test('ReadingPreset.importJson enforces 64 KB cap, media match, control-char stripping, 32-preset cap, and round-trips', () => {
+  const { ctx, settings } = loadReadingPreset({}, 'comic')
+
+  // Empty, malformed, non-object, oversized rejected
+  assert.equal(ctx.importJson('').ok, false)
+  assert.equal(ctx.importJson('{bad').ok, false)
+  assert.equal(ctx.importJson('[]').ok, false)
+  assert.equal(ctx.importJson('null').ok, false)
+  assert.equal(ctx.importJson('x'.repeat(65537)).ok, false)
+
+  // Wrong media rejected
+  assert.equal(ctx.importJson(JSON.stringify({
+    name: 'Novel One',
+    media: 'novel',
+    prefs: { novelTheme: 'paper' }
+  })).ok, false)
+
+  // No recognized settings rejected
+  assert.equal(ctx.importJson(JSON.stringify({
+    name: 'Empty',
+    media: 'comic',
+    prefs: { __proto__: true, bogusKey: 123 }
+  })).ok, false)
+
+  // Valid import strips control chars and round-trips via exportJson
+  const imp = ctx.importJson(JSON.stringify({
+    version: 1,
+    name: 'Manga\u0000Night\u001f',
+    media: 'comic',
+    prefs: { readerMode: 'paged', readerDirection: 'rtl', readerGap: -5, readerSpread: 'double', novelFont: 'Literata' }
+  }))
+  assert.equal(imp.ok, true)
+  assert.equal(imp.name, 'MangaNight')
+  const exported = JSON.parse(ctx.exportJson(imp.id))
+  assert.equal(exported.version, 1)
+  assert.equal(exported.name, 'MangaNight')
+  assert.equal(exported.media, 'comic')
+  assert.deepEqual(exported.prefs, {
+    readerMode: 'paged',
+    readerDirection: 'rtl',
+    readerGap: 0,
+    readerSpread: 'double'
+  })
+
+  // Duplicate & update work cleanly
+  const dupId = ctx.duplicate(imp.id)
+  assert.ok(dupId)
+  assert.equal(ctx.update(dupId, { bogus: 1 }), false)
+  assert.equal(ctx.update(dupId, { readerMode: 'strip' }), true)
+  assert.equal(settings.readerPresets.find(p => p.id === dupId).prefs.readerMode, 'strip')
+
+  // 32-preset cap enforced
+  for (let i = 0; i < 35; i++) {
+    ctx.add(`P${i}`, { readerMode: 'strip' })
+  }
+  assert.equal(settings.readerPresets.length, 32)
+  assert.equal(ctx.importJson(JSON.stringify({
+    name: 'Overflow',
+    media: 'comic',
+    prefs: { readerMode: 'paged' }
+  })).ok, false)
+})
+
+test('ReadingPreset.sanitizePrefs rejects coerced numbers, string arrays, and non-finite values', () => {
+  const { ctx, settings } = loadReadingPreset({}, 'comic')
+
+  const badNumericInputs = ['', '   ', null, true, false, [], [12], NaN, Infinity, -Infinity]
+  for (const bad of badNumericInputs) {
+    assert.deepEqual({ ...ctx.sanitizePrefs({ readerGap: bad }, 'comic') }, {}, `readerGap should reject ${String(bad)}`)
+  }
+  assert.deepEqual({ ...ctx.sanitizePrefs({ readerMode: ['strip'] }, 'comic') }, {})
+  assert.deepEqual({ ...ctx.sanitizePrefs({ readerMode: 123 }, 'comic') }, {})
+  assert.deepEqual({ ...ctx.sanitizePrefs({ readerGap: 12, readerMode: 'strip' }, 'comic') }, {
+    readerGap: 12,
+    readerMode: 'strip'
+  })
+
+  // update(id, { readerGap: "" }) must not overwrite an existing preset with 0
+  const id = ctx.add('Manga', { readerGap: 12 })
+  assert.ok(id)
+  assert.equal(ctx.update(id, { readerGap: '' }), false)
+  assert.equal(settings.readerPresets.find(p => p.id === id).prefs.readerGap, 12)
+})
+
+test('ReadingPreset.importJson rejects multibyte UTF-8 payloads over 64 KB even when length <= 65536', () => {
+  const { ctx, settings } = loadReadingPreset({}, 'comic')
+  // 25,000 CJK chars => UTF-16 length ~25,050 (<= 65,536) but UTF-8 bytes ~75,050 (> 65,536)
+  const payload = JSON.stringify({
+    name: '日'.repeat(25000),
+    media: 'comic',
+    prefs: { readerMode: 'strip' }
+  })
+  assert.ok(payload.length <= 65536)
+  assert.ok(Buffer.byteLength(payload, 'utf8') > 65536)
+  const res = ctx.importJson(payload)
+  assert.equal(res.ok, false)
+  assert.equal(settings.readerPresets, undefined)
+})

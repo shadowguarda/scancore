@@ -181,6 +181,29 @@ Item {
                 y: Theme.compact ? 0 : 20
                 title: qsTr("Activity")
                 RoundButton {
+                    iconName: "copy"
+                    tip: qsTr("Copy summary")
+                    Accessible.name: tip
+                    visible: page.ready && !page.nothingEver
+                    onClicked: {
+                        const t = page.shown || {}
+                        const lines = [
+                            qsTr("SCANCORE Activity (%1)").arg(page.when || page.span),
+                            qsTr("Time: %1").arg(page.duration(t.seconds || 0)),
+                            qsTr("Units: %1").arg(page.count(Math.round(t.units || 0))),
+                            qsTr("Streak: %1 days (best %2)").arg(page.look?.ever?.streak || 0).arg(page.look?.ever?.longest || 0)
+                        ]
+                        App.copy(lines.join("\n"))
+                        Router.toast(qsTr("Activity summary copied"), "success")
+                    }
+                }
+                RoundButton {
+                    iconName: "sparkles"
+                    tip: qsTr("Wrapped")
+                    Accessible.name: tip
+                    onClicked: Router.openWrapped(new Date().getFullYear())
+                }
+                RoundButton {
                     iconName: "users"
                     tip: qsTr("Friends")
                     Accessible.name: tip
@@ -289,6 +312,73 @@ Item {
                         wrapMode: Text.Wrap
                         // (Its line is kept while it says nothing.)
                         height: Math.max(implicitHeight, Math.round(18 * Theme.textScale))
+                    }
+                    Item { width: 1; height: 10 }
+                    Column {
+                        id: dailyGoalBox
+                        width: parent.width
+                        spacing: 6
+                        readonly property int goalMin: {
+                            const v = Number(App.settings.activityGoalMin)
+                            return isNaN(v) || v < 0 ? 0 : Math.min(480, Math.round(v))
+                        }
+                        readonly property int todaySec: {
+                            if (!page.look || !page.look.days) return 0
+                            const todayKey = Qt.formatDate(new Date(), "yyyy-MM-dd")
+                            const arr = Array.from(page.look.days)
+                            const hit = arr.find(d => d && d.key === todayKey)
+                            if (!hit) return 0
+                            const part = (k) => hit[k] ? Number(hit[k].seconds || 0) : 0
+                            return part("comic") + part("novel") + part("anime") + part("music")
+                        }
+                        readonly property real ratio: goalMin > 0 ? Math.min(1, todaySec / (goalMin * 60)) : 0
+                        Row {
+                            width: parent.width
+                            spacing: 6
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.max(80, parent.width - goalBtns.width - 6)
+                                text: dailyGoalBox.goalMin > 0
+                                    ? qsTr("Daily goal: %1 / %2 min").arg(Math.floor(dailyGoalBox.todaySec / 60)).arg(dailyGoalBox.goalMin)
+                                    : qsTr("Daily goal: off")
+                                color: Theme.textMuted
+                                font.family: Theme.fontSans
+                                font.pixelSize: Theme.textXs
+                                elide: Text.ElideRight
+                            }
+                            Row {
+                                id: goalBtns
+                                spacing: 2
+                                IconButton {
+                                    diameter: 26
+                                    iconName: "minus"
+                                    tip: qsTr("Decrease daily goal")
+                                    enabled: dailyGoalBox.goalMin > 0
+                                    onClicked: App.setSetting("activityGoalMin", Math.max(0, dailyGoalBox.goalMin - 15))
+                                }
+                                IconButton {
+                                    diameter: 26
+                                    iconName: "plus"
+                                    tip: qsTr("Increase daily goal")
+                                    enabled: dailyGoalBox.goalMin < 480
+                                    onClicked: App.setSetting("activityGoalMin", Math.min(480, dailyGoalBox.goalMin + 15))
+                                }
+                            }
+                        }
+                        Rectangle {
+                            visible: dailyGoalBox.goalMin > 0
+                            width: parent.width
+                            height: 6
+                            radius: 3
+                            color: Theme.mix(Theme.surface, Theme.text, 0.12)
+                            Rectangle {
+                                height: parent.height
+                                width: Math.round(parent.width * dailyGoalBox.ratio)
+                                radius: 3
+                                color: dailyGoalBox.ratio >= 1 ? Theme.success : Theme.accent
+                                Behavior on width { NumberAnimation { duration: Motion.normal; easing.type: Easing.OutCubic } }
+                            }
+                        }
                     }
                 }
                 // Time, or what was finished.
