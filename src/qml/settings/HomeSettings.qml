@@ -10,17 +10,17 @@ SettingsPane {
     readonly property var homeSections: [
         { key: "greeting", label: qsTr("Greeting"), hasShelf: false },
         { key: "resume", label: qsTr("Pick up where you left off"), hasShelf: false },
-        { key: "continue", label: qsTr("Continue reading"), hasShelf: true },
-        { key: "updates", label: qsTr("New updates"), hasShelf: true },
-        { key: "today", label: qsTr("Today"), hasShelf: true },
+        { key: "continue", label: qsTr("Continue"), hasShelf: true },
+        { key: "updates", label: qsTr("New in your library"), hasShelf: true },
+        { key: "today", label: qsTr("Out today"), hasShelf: true },
         { key: "comics", label: qsTr("Comics"), hasShelf: true },
         { key: "novels", label: qsTr("Novels"), hasShelf: true },
         { key: "anime", label: qsTranslate("ShowsPage", "Shows"), hasShelf: true },
-        { key: "upcoming", label: qsTr("Upcoming"), hasShelf: true },
-        { key: "story", label: qsTr("Your story"), hasShelf: false },
+        { key: "upcoming", label: qsTr("Coming up"), hasShelf: true },
+        { key: "story", label: qsTr("Continue the story"), hasShelf: false },
         { key: "wtr", label: qsTr("Want to read"), hasShelf: true },
-        { key: "recentDownloads", label: qsTr("Recent downloads"), hasShelf: true },
-        { key: "offlineReady", label: qsTr("Offline ready"), hasShelf: true }
+        { key: "recentDownloads", label: qsTr("Recently downloaded"), hasShelf: true },
+        { key: "offlineReady", label: qsTr("Available offline"), hasShelf: true }
     ]
     readonly property var homeKeys: homeSections.map(s => s.key)
     readonly property var orderedSections: {
@@ -29,6 +29,15 @@ SettingsPane {
         return order.map(k => pane.homeSections.find(s => s.key === k)).filter(Boolean)
     }
     property string expandedKey: ""
+
+    function applyLookPreset(lookMap) {
+        const cur = PageLayout.stored("home")
+        const nextLook = Object.assign({}, cur.look || {})
+        for (const k in lookMap)
+            nextLook[k] = Object.assign({}, nextLook[k] || {}, lookMap[k])
+        const next = Object.assign({}, cur, { look: nextLook })
+        PageLayout.save("home", next)
+    }
 
     SettingsGroup {
         title: qsTr("Greeting")
@@ -136,31 +145,33 @@ SettingsPane {
                         y: 12
                         width: parent.width - 32
                         spacing: 12
-                        Row {
+                        Flow {
                             width: parent.width
-                            spacing: 12
+                            spacing: Theme.compact ? 6 : 12
                             Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 110
+                                width: Theme.compact ? parent.width : 110
+                                height: Theme.compact ? implicitHeight : 36
+                                verticalAlignment: Text.AlignVCenter
                                 text: qsTr("Title")
                                 color: Theme.textMuted
                                 font.family: Theme.fontSans
                                 font.pixelSize: Theme.textSm
                             }
                             InlineField {
-                                width: Math.max(120, parent.width - 122)
+                                width: Theme.compact ? parent.width : Math.max(120, parent.width - 122)
                                 maximumLength: 60
                                 placeholderText: entry.modelData.label
                                 text: entry.look.title || ""
                                 onEditingFinished: PageLayout.setLook("home", entry.key, "title", text.trim())
                             }
                         }
-                        Row {
+                        Flow {
                             width: parent.width
-                            spacing: 12
+                            spacing: Theme.compact ? 6 : 12
                             Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 110
+                                width: Theme.compact ? parent.width : 110
+                                height: Theme.compact ? implicitHeight : 36
+                                verticalAlignment: Text.AlignVCenter
                                 text: qsTr("Style")
                                 color: Theme.textMuted
                                 font.family: Theme.fontSans
@@ -168,17 +179,19 @@ SettingsPane {
                             }
                             Segmented {
                                 options: [{ value: "row", label: qsTr("Row") }, { value: "grid", label: qsTr("Grid") },
-                                          { value: "list", label: qsTr("List") }, { value: "chart", label: qsTr("Chart") }]
+                                          { value: "list", label: qsTr("List") }, { value: "chart", label: qsTr("Chart") },
+                                          { value: "tiles", label: qsTr("Tiles") }]
                                 value: entry.look.style || "row"
                                 onPicked: (v) => PageLayout.setLook("home", entry.key, "style", v)
                             }
                         }
-                        Row {
+                        Flow {
                             width: parent.width
-                            spacing: 12
+                            spacing: Theme.compact ? 6 : 12
                             Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 110
+                                width: Theme.compact ? parent.width : 110
+                                height: Theme.compact ? implicitHeight : 36
+                                verticalAlignment: Text.AlignVCenter
                                 text: qsTr("Card size")
                                 color: Theme.textMuted
                                 font.family: Theme.fontSans
@@ -191,13 +204,14 @@ SettingsPane {
                                 onPicked: (v) => PageLayout.setLook("home", entry.key, "size", v)
                             }
                         }
-                        Row {
+                        Flow {
                             visible: entry.look.style === "grid"
                             width: parent.width
-                            spacing: 12
+                            spacing: Theme.compact ? 6 : 12
                             Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 110
+                                width: Theme.compact ? parent.width : 110
+                                height: Theme.compact ? implicitHeight : 36
+                                verticalAlignment: Text.AlignVCenter
                                 text: qsTr("Columns")
                                 color: Theme.textMuted
                                 font.family: Theme.fontSans
@@ -210,12 +224,13 @@ SettingsPane {
                                 onPicked: (v) => PageLayout.setLook("home", entry.key, "columns", v)
                             }
                         }
-                        Row {
+                        Flow {
                             width: parent.width
-                            spacing: 12
+                            spacing: Theme.compact ? 6 : 12
                             Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 110
+                                width: Theme.compact ? parent.width : 110
+                                height: Theme.compact ? implicitHeight : 36
+                                verticalAlignment: Text.AlignVCenter
                                 text: qsTr("Spacing")
                                 color: Theme.textMuted
                                 font.family: Theme.fontSans
@@ -228,12 +243,13 @@ SettingsPane {
                                 onPicked: (v) => PageLayout.setLook("home", entry.key, "spacing", v)
                             }
                         }
-                        Row {
+                        Flow {
                             width: parent.width
-                            spacing: 12
+                            spacing: Theme.compact ? 6 : 12
                             Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 110
+                                width: Theme.compact ? parent.width : 110
+                                height: Theme.compact ? implicitHeight : 36
+                                verticalAlignment: Text.AlignVCenter
                                 text: qsTr("Cover shape")
                                 color: Theme.textMuted
                                 font.family: Theme.fontSans
@@ -246,19 +262,20 @@ SettingsPane {
                                 onPicked: (v) => PageLayout.setLook("home", entry.key, "coverShape", v)
                             }
                         }
-                        Row {
+                        Flow {
                             width: parent.width
-                            spacing: 12
+                            spacing: Theme.compact ? 6 : 12
                             Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 110
+                                width: Theme.compact ? parent.width : 110
+                                height: Theme.compact ? implicitHeight : 36
+                                verticalAlignment: Text.AlignVCenter
                                 text: qsTr("Background")
                                 color: Theme.textMuted
                                 font.family: Theme.fontSans
                                 font.pixelSize: Theme.textSm
                             }
                             Select {
-                                width: Math.max(120, parent.width - 122)
+                                width: Theme.compact ? parent.width : Math.max(120, parent.width - 122)
                                 model: [{ value: "none", label: qsTr("None") }, { value: "tonal", label: qsTr("Tonal") },
                                         { value: "glass", label: qsTr("Glass") }, { value: "accent", label: qsTr("Accent") }]
                                 value: entry.look.background || "none"
@@ -279,7 +296,9 @@ SettingsPane {
         SettingRow {
             iconName: "layout-grid"
             title: qsTr("Quick presets")
-            Row {
+            wide: Theme.compact
+            Flow {
+                width: Theme.compact ? parent.controlLimit : implicitWidth
                 spacing: 6
                 ScButton {
                     text: qsTr("Balanced")
@@ -295,14 +314,12 @@ SettingsPane {
                     compact: true
                     variant: "ghost"
                     onClicked: {
-                        PageLayout.save("home", {
-                            look: {
-                                continue: { style: "grid", size: "small", columns: 3, spacing: "compact" },
-                                updates: { style: "grid", size: "small", columns: 3, spacing: "compact" },
-                                comics: { style: "grid", size: "small", columns: 3, spacing: "compact" },
-                                novels: { style: "grid", size: "small", columns: 3, spacing: "compact" },
-                                anime: { style: "grid", size: "small", columns: 3, spacing: "compact" }
-                            }
+                        pane.applyLookPreset({
+                            continue: { style: "grid", size: "small", columns: 3, spacing: "compact" },
+                            updates: { style: "grid", size: "small", columns: 3, spacing: "compact" },
+                            comics: { style: "grid", size: "small", columns: 3, spacing: "compact" },
+                            novels: { style: "grid", size: "small", columns: 3, spacing: "compact" },
+                            anime: { style: "grid", size: "small", columns: 3, spacing: "compact" }
                         })
                         Router.toast(qsTr("Applied Compact grid layout"), "success")
                     }
@@ -312,13 +329,11 @@ SettingsPane {
                     compact: true
                     variant: "ghost"
                     onClicked: {
-                        PageLayout.save("home", {
-                            look: {
-                                continue: { style: "tiles", size: "large", spacing: "spacious", background: "tonal" },
-                                comics: { style: "row", size: "large", spacing: "spacious", background: "tonal" },
-                                novels: { style: "row", size: "large", spacing: "spacious" },
-                                anime: { style: "row", size: "large", spacing: "spacious", coverShape: "wide" }
-                            }
+                        pane.applyLookPreset({
+                            continue: { style: "tiles", size: "large", spacing: "spacious", background: "tonal" },
+                            comics: { style: "row", size: "large", spacing: "spacious", background: "tonal" },
+                            novels: { style: "row", size: "large", spacing: "spacious" },
+                            anime: { style: "row", size: "large", spacing: "spacious", coverShape: "wide" }
                         })
                         Router.toast(qsTr("Applied Showcase layout"), "success")
                     }
@@ -329,11 +344,13 @@ SettingsPane {
         SettingRow {
             iconName: "bookmark"
             title: qsTr("Save current layout")
-            Row {
+            wide: Theme.compact
+            Flow {
+                width: Theme.compact ? parent.controlLimit : implicitWidth
                 spacing: 8
                 InlineField {
                     id: layoutNameField
-                    width: Theme.compact ? Math.max(100, pane.width - 210) : 160
+                    width: Theme.compact ? Math.max(120, parent.width - 88) : 160
                     maximumLength: 40
                     placeholderText: qsTr("Layout name")
                     onAccepted: {
@@ -365,7 +382,9 @@ SettingsPane {
                 iconName: "layout-template"
                 title: modelData.name
                 description: qsTr("Saved Home layout")
-                Row {
+                wide: Theme.compact
+                Flow {
+                    width: Theme.compact ? parent.controlLimit : implicitWidth
                     spacing: 6
                     ScButton {
                         text: qsTr("Apply")
@@ -398,11 +417,26 @@ SettingsPane {
             }
         }
 
+        Text {
+            visible: (PageLayout.revision, PageLayout.savedLayouts("home").length === 0)
+            x: 16
+            topPadding: 10
+            bottomPadding: 10
+            width: parent.width - 32
+            wrapMode: Text.Wrap
+            text: qsTr("No saved layouts yet. Name your current Home arrangement above to switch back anytime.")
+            color: Theme.textFaint
+            font.family: Theme.fontSans
+            font.pixelSize: Theme.textSm
+        }
+
         SettingRow {
             iconName: "share"
             title: qsTr("Export or import")
             description: qsTr("Copy your Home layout as JSON or paste a shared layout.")
-            Row {
+            wide: Theme.compact
+            Flow {
+                width: Theme.compact ? parent.controlLimit : implicitWidth
                 spacing: 8
                 ScButton {
                     text: qsTr("Copy JSON")

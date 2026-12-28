@@ -182,7 +182,7 @@ SettingsPane {
                         text: PlayerLook.skin === "modern" ? qsTr("Modern") : PlayerLook.skin === "minimal" ? qsTr("Minimal") : qsTr("Classic")
                         color: Qt.rgba(1, 1, 1, 0.55)
                         font.family: Theme.fontSans
-                        font.pixelSize: 10
+                        font.pixelSize: Math.round(10 * Theme.textScale)
                         font.weight: Font.Medium
                     }
                 }

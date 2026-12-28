@@ -126,7 +126,7 @@ SettingsPane {
                         colors: modelData.value === "custom" ? Theme.generate(Theme.customBase)
                               : Theme.palettes[modelData.value] || Theme.palettes.dark
                     }
-                    // Custom: its background picture, when it has one.
+                    // Show the background picture preview when one is set.
                     Image {
                         anchors.fill: parent
                         visible: modelData.value === "custom" && Theme.backgroundSource.length > 0 && status === Image.Ready
@@ -191,14 +191,17 @@ SettingsPane {
                     width: Math.max(96, Math.floor((parent.width - 20) / 3))
                     height: 62
                     hoverEnabled: true
+                    Accessible.name: modelData.label
+                    Accessible.checkable: true
+                    Accessible.checked: selected
                     onClicked: App.setSetting("visualStyle", modelData.value)
                     scale: Motion.pulseScale(pressed)
                     Behavior on scale { NumberAnimation { duration: Motion.fast } }
                     background: Rectangle {
                         radius: stylePreview.modelData.r
                         color: stylePreview.modelData.bg
-                        border.width: stylePreview.selected ? 2 : 1
-                        border.color: stylePreview.selected ? Theme.accent : stylePreview.modelData.border
+                        border.width: stylePreview.selected || stylePreview.visualFocus ? 2 : 1
+                        border.color: stylePreview.selected || stylePreview.visualFocus ? Theme.accent : stylePreview.modelData.border
                         Behavior on border.color { ColorAnimation { duration: Motion.fast } }
                     }
                     contentItem: Column {
@@ -258,7 +261,9 @@ SettingsPane {
         SettingRow {
             iconName: "sliders"
             title: qsTr("Blur intensity")
-            Row {
+            wide: Theme.compact
+            Flow {
+                width: Theme.compact ? parent.controlLimit : implicitWidth
                 spacing: 8
                 Level {
                     from: 0; to: 16; suffix: " px"; percent: false; decimals: 1
@@ -271,7 +276,9 @@ SettingsPane {
         SettingRow {
             iconName: "palette"
             title: qsTr("Tint strength")
-            Row {
+            wide: Theme.compact
+            Flow {
+                width: Theme.compact ? parent.controlLimit : implicitWidth
                 spacing: 8
                 Level {
                     from: 0.10; to: 0.90
@@ -284,7 +291,9 @@ SettingsPane {
         SettingRow {
             iconName: "sun"
             title: qsTr("Surface opacity")
-            Row {
+            wide: Theme.compact
+            Flow {
+                width: Theme.compact ? parent.controlLimit : implicitWidth
                 spacing: 8
                 Level {
                     from: 0.20; to: 1.0
@@ -297,7 +306,9 @@ SettingsPane {
         SettingRow {
             iconName: "maximize"
             title: qsTr("Rim highlight")
-            Row {
+            wide: Theme.compact
+            Flow {
+                width: Theme.compact ? parent.controlLimit : implicitWidth
                 spacing: 8
                 Level {
                     from: 0.0; to: 1.0
@@ -402,6 +413,9 @@ SettingsPane {
                     width: 52
                     height: 62
                     hoverEnabled: true
+                    Accessible.name: modelData.label
+                    Accessible.checkable: true
+                    Accessible.checked: selected
                     onClicked: {
                         if (isCustom) accentPicker.edit(fill)
                         App.setSetting("accent", modelData.value)
@@ -415,7 +429,7 @@ SettingsPane {
                             radius: 18
                             color: "transparent"
                             border.width: 2
-                            border.color: swatch.selected ? Theme.text : swatch.hovered ? Theme.borderStrong : "transparent"
+                            border.color: swatch.selected || swatch.visualFocus ? Theme.text : swatch.hovered ? Theme.borderStrong : "transparent"
                             Behavior on border.color { ColorAnimation { duration: Motion.fast } }
                             // Custom: a colour wheel around its colour.
                             Image {
@@ -476,8 +490,8 @@ SettingsPane {
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     width: badgeLabel.implicitWidth + 12
-                    height: 20
-                    radius: Theme.pill(20)
+                    height: Math.max(20, badgeLabel.implicitHeight + 6)
+                    radius: Theme.pill(height)
                     color: Theme.alpha(contrastItem.badgeColor, 0.16)
                     border.width: 1
                     border.color: Theme.alpha(contrastItem.badgeColor, 0.35)
@@ -487,7 +501,7 @@ SettingsPane {
                         text: contrastItem.grade + " · " + contrastItem.ratio.toFixed(1) + ":1"
                         color: contrastItem.badgeColor
                         font.family: Theme.fontMono
-                        font.pixelSize: 10
+                        font.pixelSize: Math.round(10 * Theme.textScale)
                         font.weight: Font.DemiBold
                     }
                 }
@@ -672,7 +686,14 @@ SettingsPane {
                     anchors.fill: parent
                     source: Theme.backgroundSource
                     sourceSize.width: 720
-                    fillMode: Image.PreserveAspectCrop
+                    fillMode: {
+                        switch (Theme.customTheme.backgroundFit) {
+                        case "contain": return Image.PreserveAspectFit
+                        case "tile": return Image.Tile
+                        case "stretch": return Image.Stretch
+                        default: return Image.PreserveAspectCrop
+                        }
+                    }
                     asynchronous: true
                 }
                 Rectangle {
@@ -768,6 +789,7 @@ SettingsPane {
                     detail: installTask && installTask.loading ? qsTr("Downloading…") : modelData.author ? qsTr("by ") + modelData.author : ""
                     selected: pane.custom && Theme.customTheme.name === modelData.name
                     onClicked: {
+                        if (installTask && installTask.loading) return
                         installTask = Customize.installTheme(modelData.file)
                         installTask.finished.connect((theme) => Router.applyTheme(theme))
                         installTask.failed.connect((error) => Router.toast(error, "error"))
@@ -905,7 +927,7 @@ SettingsPane {
         fileMode: FileDialog.SaveFile
         defaultSuffix: "sct"
         nameFilters: [qsTr("SCANCORE theme (*.sct)")]
-        selectedFile: (Theme.customTheme.name || "scancore-theme").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-").toLowerCase() + ".sct"
+        selectedFile: ((Theme.customTheme.name || "").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-").toLowerCase() || "scancore-theme") + ".sct"
         onAccepted: {
             const theme = Object.assign({}, pane.custom ? Theme.customTheme : {},
                                         { accent: Theme.customAccent ? String(Theme.accent).slice(0, 7) : "", look: Router.currentLook() })

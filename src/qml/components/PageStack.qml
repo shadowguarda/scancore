@@ -42,6 +42,7 @@ StackView {
         if (!App.tv) return
         // (The page has taken the focus by now: the control it came from.)
         if (depth > tvDepth && Router.shell) tvOpeners[depth - 2] = Router.shell.lastControl()
+        else if (depth < tvDepth) tvOpeners.length = Math.max(0, depth - 1)
         tvDepth = depth
         tvFocus.tries = 0
         tvFocus.restart()
@@ -92,10 +93,10 @@ StackView {
         midway = busy
         pop()
     }
-    onBusyChanged: if (!busy) { settle(); midway = false }
+    onBusyChanged: if (!busy) { settle(); midway = false; pruneOrigins() }
     // Immediate changes run no transition (and busy never changes).
     onCurrentItemChanged: {
-        if (!busy) settle()
+        if (!busy) { settle(); pruneOrigins() }
         tvShown()
     }
 
@@ -199,12 +200,12 @@ StackView {
         id: minimalIn
         SequentialAnimation {
             PropertyAction { property: "x"; value: 0 }
-            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Motion.reduced ? 0 : Motion.fast; easing.type: Easing.OutQuad }
+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Motion.fast; easing.type: Easing.OutQuad }
         }
     }
     Transition {
         id: minimalOut
-        NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Motion.reduced ? 0 : Math.round(Motion.fast * 0.6); easing.type: Easing.InQuad }
+        NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Math.round(Motion.fast * 0.6); easing.type: Easing.InQuad }
     }
     Transition {
         id: fadeBackIn
@@ -235,12 +236,12 @@ StackView {
                     item.opacity = 0
                 }
             }
-            NumberAnimation { property: "opacity"; to: 1; duration: Motion.reduced ? 0 : Motion.fast; easing.type: Easing.OutQuad }
+            NumberAnimation { property: "opacity"; to: 1; duration: Motion.fast; easing.type: Easing.OutQuad }
         }
     }
     Transition {
         id: minimalBackOut
-        NumberAnimation { property: "opacity"; to: 0; duration: Motion.reduced ? 0 : Math.round(Motion.fast * 0.6); easing.type: Easing.InQuad }
+        NumberAnimation { property: "opacity"; to: 0; duration: Math.round(Motion.fast * 0.6); easing.type: Easing.InQuad }
     }
 
     // ------------------------------------------------------------ back swipe
@@ -313,6 +314,7 @@ StackView {
         if (page) { page.x = 0; page.scale = 1; page.opacity = 1; page.z = 0 }
         if (under && under !== currentItem) { under.visible = false; under.opacity = 0 }
         if (under) under.x = 0
+        pruneOrigins()
     }
     ParallelAnimation {
         id: letting
@@ -320,7 +322,7 @@ StackView {
         NumberAnimation { target: stack; property: "peekAt"; to: letting.leave ? 1 : 0; duration: Motion.normal; easing.type: Easing.OutCubic }
         NumberAnimation { target: stack; property: "peekOut"; to: letting.leave ? 1 : 0; duration: Motion.normal; easing.type: Easing.OutCubic }
         onFinished: {
-            const page = stack.peekPage, gone = leave && page === stack.currentItem
+            const page = stack.peekPage, gone = leave && !!page && page === stack.currentItem
             if (gone) {
                 // (Not drawn once more in its old place on its way out.)
                 stack.peeking = false
@@ -329,6 +331,7 @@ StackView {
                 const under = stack.peekUnder
                 stack.peekUnder = null
                 stack.pop(StackView.Immediate)
+                stack.pruneOrigins()
                 if (under) { under.x = 0; under.opacity = 1; under.visible = true }
             } else {
                 stack.peekClear()
@@ -365,6 +368,22 @@ StackView {
     // Each grown page's control (pages that slid in have none).
     property var originOf: new Map()
     property int growRevision: 0
+    function pruneOrigins() {
+        if (originOf.size === 0) return
+        const alive = new Set()
+        for (let i = 0; i < depth; ++i) {
+            const it = get(i, StackView.DontLoad)
+            if (it) alive.add(it)
+        }
+        let removed = false
+        originOf.forEach((_origin, item) => {
+            if (!alive.has(item)) {
+                originOf.delete(item)
+                removed = true
+            }
+        })
+        if (removed) growRevision++
+    }
     function pushFrom(origin, url, props) {
         growFrom = growing && origin && origin.visible ? origin : null
         grower.origin = growFrom

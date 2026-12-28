@@ -120,6 +120,11 @@ def signing_badge(mode: str) -> str:
             "> **Signing status:** Detached Ed25519 updater signatures (`.sig`) attached when generated. "
             "Android APK keystore signing is indicated by the APK filename (`-unsigned.apk` / `-debug.apk` vs release `.apk`)."
         )
+    if mode == "test-signed":
+        return (
+            "> **Signing status:** Signed with an ephemeral fork test keystore (no release keystore configured). "
+            "Verify the downloaded APK with `SHA256SUMS.txt` below. Do not install as an in-place upgrade over an officially signed release."
+        )
     if mode == "debug":
         return "> **Signing status:** Debug-signed build (no release keystore configured). Do not use as an in-place upgrade over an officially signed release."
     return "> **Signing status:** Unsigned build (no signing key configured). Intended for testing, sideloading, or fork builds."
@@ -142,7 +147,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--signing-mode",
-        choices=("signed", "unsigned", "debug"),
+        choices=("signed", "test-signed", "unsigned", "debug"),
         default="unsigned",
         help="Signing status reported in release notes",
     )

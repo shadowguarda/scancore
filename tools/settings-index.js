@@ -107,5 +107,17 @@ QtObject {
     readonly property var entries: ${body}
 }
 `;
-fs.writeFileSync(path.join(dir, 'SettingsIndex.qml'), qml);
-console.log(out.length + ' rows, ' + out.filter((e) => e.toggle).length + ' toggles, ' + out.filter((e) => e.seg).length + ' segmented');
+const checkOnly = process.argv.includes('--check');
+const targetPath = path.join(dir, 'SettingsIndex.qml');
+const stats = out.length + ' rows, ' + out.filter((e) => e.toggle).length + ' toggles, ' + out.filter((e) => e.seg).length + ' segmented';
+if (checkOnly) {
+  const existing = fs.existsSync(targetPath) ? fs.readFileSync(targetPath, 'utf8') : null;
+  if (existing === qml) {
+    console.log('SettingsIndex.qml is in sync (' + stats + ')');
+    process.exit(0);
+  }
+  console.error('SettingsIndex.qml is out of date (' + stats + '). Run: node tools/settings-index.js');
+  process.exit(1);
+}
+fs.writeFileSync(targetPath, qml);
+console.log(stats);

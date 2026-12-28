@@ -299,9 +299,15 @@ Column {
                     width: parent ? parent.width : 300
                     height: Math.max(56, thumbH + 14)
                     radius: Theme.radiusMd
-                    color: rowArea.containsMouse ? Theme.surface2 : Theme.surface
-                    border.width: 1
-                    border.color: rowArea.containsMouse ? Theme.borderStrong : Theme.border
+                    color: rowArea.containsMouse || listRow.activeFocus ? Theme.surface2 : Theme.surface
+                    border.width: listRow.activeFocus ? 2 : 1
+                    border.color: listRow.activeFocus ? Theme.accent : rowArea.containsMouse ? Theme.borderStrong : Theme.border
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: shelf.opened(listRow.modelData, rowThumb)
+                    Keys.onEnterPressed: shelf.opened(listRow.modelData, rowThumb)
+                    Keys.onSpacePressed: shelf.opened(listRow.modelData, rowThumb)
+                    Accessible.role: Accessible.Button
+                    Accessible.name: listRow.modelData.title || ""
                     Behavior on color { ColorAnimation { duration: Motion.fast } }
 
                     Cover {
@@ -366,7 +372,8 @@ Column {
     Item {
         width: parent.width
         visible: shelf.plain || shelf.loading || shelf.error.length > 0
-        height: shelf.chart ? shelf.chartHeight : shelf.special && shelf.formHeight > 0 ? shelf.formHeight : shelf.cardWidth * shelf.effectiveRatio + shelf.captionRoom
+        height: shelf.loading && (shelf.listMode || shelf.grid) && shimmerLoader.item ? shimmerLoader.item.implicitHeight
+            : shelf.chart ? shelf.chartHeight : shelf.special && shelf.formHeight > 0 ? shelf.formHeight : shelf.cardWidth * shelf.effectiveRatio + shelf.captionRoom
 
         ListView {
             id: list
@@ -550,10 +557,12 @@ Column {
         }
 
         Loader {
+            id: shimmerLoader
             active: shelf.loading
             x: Theme.gutter
+            width: parent.width - 2 * Theme.gutter
             // (In the shape of what comes.)
-            sourceComponent: shelf.chart ? chartWait : rowWait
+            sourceComponent: shelf.chart ? chartWait : shelf.listMode ? listWait : shelf.grid ? gridWait : rowWait
             Component {
                 id: rowWait
                 Row {
@@ -566,6 +575,59 @@ Column {
                             Shimmer { width: shelf.cardWidth; height: shelf.cardWidth * shelf.effectiveRatio; radius: Theme.radiusCover }
                             Shimmer { width: shelf.cardWidth * 0.8; height: 12; radius: 6 }
                             Shimmer { width: shelf.cardWidth * 0.5; height: 10; radius: 5 }
+                        }
+                    }
+                }
+            }
+            Component {
+                id: gridWait
+                Flow {
+                    width: parent ? parent.width : shelf.width - 2 * Theme.gutter
+                    spacing: shelf.effectiveGap
+                    Repeater {
+                        model: shelf.visible && shelf.loading && shelf.nearPage
+                            ? Math.min(12, Math.max(2, Math.floor((shelf.width - 2 * Theme.gutter + shelf.effectiveGap) / (shelf.effectiveCardWidth + shelf.effectiveGap)) * 2))
+                            : 0
+                        Column {
+                            spacing: 9
+                            Shimmer { width: shelf.effectiveCardWidth; height: shelf.effectiveCardWidth * shelf.effectiveRatio; radius: Theme.radiusCover }
+                            Shimmer { width: shelf.effectiveCardWidth * 0.8; height: 12; radius: 6 }
+                            Shimmer { width: shelf.effectiveCardWidth * 0.5; height: 10; radius: 5 }
+                        }
+                    }
+                }
+            }
+            Component {
+                id: listWait
+                Column {
+                    width: parent ? parent.width : shelf.width - 2 * Theme.gutter
+                    spacing: Math.max(4, Math.round(shelf.effectiveGap * 0.6))
+                    Repeater {
+                        model: shelf.visible && shelf.loading && shelf.nearPage ? 4 : 0
+                        Rectangle {
+                            readonly property real thumbW: Math.round(48 * shelf.lookScale)
+                            readonly property real thumbH: Math.round(thumbW * (shelf.look && shelf.look.coverShape === "wide" ? 0.65 : shelf.look && shelf.look.coverShape === "square" ? 1.0 : 1.38))
+                            width: parent ? parent.width : 300
+                            height: Math.max(56, thumbH + 14)
+                            radius: Theme.radiusMd
+                            color: Theme.surface
+                            border.width: 1
+                            border.color: Theme.border
+                            Shimmer {
+                                x: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.thumbW
+                                height: parent.thumbH
+                                radius: Theme.radiusSm
+                            }
+                            Column {
+                                x: parent.thumbW + 22
+                                width: Math.max(60, parent.width - x - 14)
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 7
+                                Shimmer { width: Math.min(parent.width, 190); height: 13; radius: 6 }
+                                Shimmer { width: Math.min(parent.width * 0.6, 110); height: 10; radius: 5 }
+                            }
                         }
                     }
                 }

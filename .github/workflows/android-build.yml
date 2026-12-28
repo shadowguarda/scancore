@@ -16,15 +16,43 @@ on:
         default: true
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   ANDROID_QT_VERSION: 6.12.1
 
 jobs:
+  static-checks:
+    name: Static checks & JS probes
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: Check QML basenames, singletons, syntax & workflow YAML
+        run: python3 -B tools/ci/check-qml.py
+
+      - name: Check SettingsIndex.qml is in sync
+        run: node tools/settings-index.js --check
+
+      - name: Run QML logic JS probes
+        run: node --test tools/ci/qml-logic.test.mjs
+
   build-android:
     name: Android arm64 APK (${{ inputs.build_type || 'Release' }})
+    needs: static-checks
     runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      signing_mode: ${{ steps.build.outputs.signing_mode }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
@@ -44,8 +72,14 @@ jobs:
       - name: Android SDK & NDK
         run: |
           tools/ci/apt-install.sh ninja-build
-          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            "ndk;27.2.12479018" "platforms;android-37.0" "build-tools;37.0.0" > /dev/null
+          for attempt in 1 2 3; do
+            if (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+              "ndk;27.2.12479018" "platforms;android-37.0" "build-tools;37.0.0" > /dev/null; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep "$((attempt * 15))"
+          done
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
 
       - name: Qt (host)
@@ -94,6 +128,7 @@ jobs:
           restore-keys: gradle-android-
 
       - name: Build & sign APK
+        id: build
         env:
           VERSION: ${{ steps.meta.outputs.version }}
           BUILD_TYPE: ${{ inputs.build_type || 'Release' }}
@@ -112,9 +147,11 @@ jobs:
             KEYSTORE_PASS="$KEYSTORE_PASSWORD"
             echo "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
             SIGN_FLAG=ON
+            SIGNING_MODE=signed
             SUFFIX=""
           elif [ "$BUILD_TYPE" = "Debug" ]; then
             SIGN_FLAG=OFF
+            SIGNING_MODE=debug
             SUFFIX="-debug"
           else
             KEYSTORE_PATH="$RUNNER_TEMP/scancore-test.jks"
@@ -125,8 +162,10 @@ jobs:
               -storepass "$KEYSTORE_PASS" -keypass "$KEYSTORE_PASS" \
               -dname "CN=SCANCORE Fork Test,O=SCANCORE,C=US"
             SIGN_FLAG=ON
+            SIGNING_MODE=test-signed
             SUFFIX="-test-signed"
           fi
+          echo "signing_mode=$SIGNING_MODE" >> "$GITHUB_OUTPUT"
 
           if [ "$SIGN_FLAG" = "ON" ]; then
             export QT_ANDROID_KEYSTORE_PATH="$KEYSTORE_PATH"
@@ -139,8 +178,16 @@ jobs:
             -DQT_HOST_PATH="$HOST_QT" -DANDROID_SDK_ROOT="$ANDROID_HOME" -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
             -DQT_ANDROID_SIGN_APK="$SIGN_FLAG" -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
-          cmake --build build --parallel
-          cmake --build build --target apk
+          retry() {
+            for wait in 30 90 0; do
+              "$@" && return 0
+              [ "$wait" -eq 0 ] && return 1
+              echo "::warning::\"$*\" failed; retrying in ${wait} s"
+              sleep "$wait"
+            done
+          }
+          retry cmake --build build --parallel
+          retry cmake --build build --target apk
 
           mkdir -p dist
           if [ "$BUILD_TYPE" = "Debug" ]; then
@@ -149,16 +196,23 @@ jobs:
             APK="build/src/android-build/build/outputs/apk/release/android-build-release-signed.apk"
             [ -f "$APK" ] || APK=$(find build/src/android-build/build/outputs/apk/release -name '*.apk' | head -1)
           fi
+          [ -n "$APK" ] && [ -f "$APK" ] || { echo "::error::No APK produced for android-arm64."; exit 1; }
           OUT="dist/SCANCORE-${VERSION}-android-arm64${SUFFIX}.apk"
           cp "$APK" "$OUT"
 
           APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
           ZIPALIGN="$ANDROID_HOME/build-tools/37.0.0/zipalign"
           if ! "$APKSIGNER" verify "$OUT" >/dev/null 2>&1; then
-            "$ZIPALIGN" -f -p 4 "$OUT" "$OUT.aligned"
-            mv "$OUT.aligned" "$OUT"
-            "$APKSIGNER" sign --ks "$KEYSTORE_PATH" --ks-key-alias "$KEYSTORE_ALIAS" \
-              --ks-pass "pass:$KEYSTORE_PASS" --key-pass "pass:$KEYSTORE_PASS" "$OUT"
+            if [ -n "$KEYSTORE_PATH" ] && [ -f "$KEYSTORE_PATH" ]; then
+              echo "::warning::Output APK was not yet signed by Gradle; running zipalign + apksigner."
+              "$ZIPALIGN" -f -p 4 "$OUT" "$OUT.aligned"
+              mv "$OUT.aligned" "$OUT"
+              "$APKSIGNER" sign --ks "$KEYSTORE_PATH" --ks-key-alias "$KEYSTORE_ALIAS" \
+                --ks-pass "pass:$KEYSTORE_PASS" --key-pass "pass:$KEYSTORE_PASS" "$OUT"
+            else
+              echo "::error::APK is unsigned and no keystore is available."
+              exit 1
+            fi
           fi
           "$APKSIGNER" verify --print-certs "$OUT"
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
@@ -168,16 +222,46 @@ jobs:
         with:
           name: scancore-android-arm64
           path: dist/*
+          if-no-files-found: error
           retention-days: 30
 
+  publish-release:
+    name: Publish pre-release
+    needs: build-android
+    if: inputs.publish_release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: scancore-android-arm64
+          path: dist
+
+      - name: Generate release notes & checksums
+        run: |
+          python3 -B tools/ci/generate-release-notes.py \
+            --version "${{ needs.build-android.outputs.version }}" \
+            --tag "${{ needs.build-android.outputs.tag }}" \
+            --repo "${{ github.repository }}" \
+            --artifacts-dir dist \
+            --pattern "*.apk" \
+            --signing-mode "${{ needs.build-android.outputs.signing_mode }}" \
+            --prerelease \
+            --output-notes dist/RELEASE_NOTES.md \
+            --output-sums dist/SHA256SUMS.txt
+
       - name: Publish pre-release
-        if: inputs.publish_release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          name: SCANCORE ${{ steps.meta.outputs.tag }}
+          tag_name: ${{ needs.build-android.outputs.tag }}
+          name: SCANCORE ${{ needs.build-android.outputs.tag }}
           prerelease: true
-          generate_release_notes: true
+          body_path: dist/RELEASE_NOTES.md
           files: |
             dist/*.apk
             dist/SHA256SUMS.txt

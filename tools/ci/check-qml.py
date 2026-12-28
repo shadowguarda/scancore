@@ -285,7 +285,7 @@ def check_syntax_balance(path: pathlib.Path, rel: str, text: str) -> list[Issue]
             continue
 
         # Opening delimiters
-        if ch in ("{", "("):
+        if ch in ("{", "(", "["):
             stack.append((ch, line, col))
             advance()
             can_start_regex = True
@@ -294,8 +294,8 @@ def check_syntax_balance(path: pathlib.Path, rel: str, text: str) -> list[Issue]
             continue
 
         # Closing delimiters
-        if ch in ("}", ")"):
-            expected_open = "{" if ch == "}" else "("
+        if ch in ("}", ")", "]"):
+            expected_open = {"}": "{", ")": "(", "]": "["}[ch]
             if not stack:
                 issues.append(
                     Issue(

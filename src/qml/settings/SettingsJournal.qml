@@ -68,15 +68,29 @@ Item {
         return out
     }
     Component.onCompleted: known = snapshot()
+    onActiveChanged: {
+        if (active) {
+            known = snapshot()
+            pending = ({})
+        }
+    }
 
     Connections {
         target: App
         function onSettingsChanged() {
+            if (!journal.active) return
             const now = journal.snapshot()
             const before = journal.known
             const p = Object.assign({}, journal.pending)
-            for (const k in now)
-                if (now[k] !== before[k] && !(k in p)) p[k] = before[k] === undefined ? undefined : JSON.parse(before[k])
+            for (const k in now) {
+                if (now[k] !== before[k] && !(k in p)) {
+                    let prev = undefined
+                    if (before[k] !== undefined) {
+                        try { prev = JSON.parse(before[k]) } catch (e) { prev = undefined }
+                    }
+                    p[k] = prev
+                }
+            }
             journal.known = now
             journal.pending = p
             Qt.callLater(journal.flush)
@@ -107,8 +121,15 @@ Item {
         restoring = true
         for (const k in entry.before) {
             const v = entry.before[k]
-            App.setSetting(k, v === undefined ? "" : v)
-            if (k === "incognito" && v === true) Presence.clear()
+            let restoreVal = v
+            if (restoreVal === undefined) {
+                const meta = byKey[k]
+                if (meta && meta.toggle && meta.toggle.def !== undefined) restoreVal = meta.toggle.def
+                else if (meta && meta.seg && meta.seg.def !== undefined) restoreVal = meta.seg.def
+                else continue
+            }
+            App.setSetting(k, restoreVal)
+            if (k === "incognito" && restoreVal === true) Presence.clear()
         }
         log = log.filter(e => e.id !== entry.id)
         // Nothing changed (already as it was): nothing to swallow.

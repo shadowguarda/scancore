@@ -10,6 +10,8 @@ SettingsGroup {
     title: qsTr("Saved presets")
 
     readonly property int maxPresets: 32
+    readonly property int maxPayloadBytes: 65536
+    property var pendingDelete: null
     readonly property var presetKeys: ["theme", "accent", "customAccent", "visualStyle", "materialYou",
                                        "glassBlur", "glassTint", "glassOpacity", "glassRim",
                                        "transitionStyle", "roundness", "pageSpacing"]
@@ -30,7 +32,8 @@ SettingsGroup {
         try {
             const parsed = JSON.parse(raw)
             if (!Array.isArray(parsed)) return []
-            return parsed.filter((p) => p && typeof p.id === "string" && typeof p.name === "string" && p.settings && typeof p.settings === "object")
+            return parsed.filter((p) => p && typeof p.id === "string" && typeof p.name === "string"
+                                      && p.settings && typeof p.settings === "object" && !Array.isArray(p.settings))
                          .slice(0, maxPresets)
         } catch (e) {
             return []
@@ -68,9 +71,14 @@ SettingsGroup {
 
     function applyPreset(preset) {
         if (!preset || !preset.settings) return
+        const clean = sanitizeSettings(preset.settings)
+        if (!clean) {
+            Router.toast(qsTr("No valid theme settings found in preset"), "error")
+            return
+        }
         for (const k of presetKeys) {
-            if (preset.settings[k] !== undefined)
-                App.setSetting(k, preset.settings[k])
+            if (clean[k] !== undefined)
+                App.setSetting(k, clean[k])
         }
         Router.toast(qsTr("Applied “%1”").arg(preset.name), "info")
     }
@@ -113,9 +121,8 @@ SettingsGroup {
             if (enums[k]) {
                 if (typeof v === "string" && enums[k].indexOf(v) >= 0) out[k] = v
             } else if (clamps[k]) {
-                const n = Number(v)
-                if (typeof v !== "boolean" && !(typeof v === "string" && v.trim() === "") && isFinite(n))
-                    out[k] = Math.max(clamps[k][0], Math.min(clamps[k][1], n))
+                if (typeof v === "number" && isFinite(v))
+                    out[k] = Math.max(clamps[k][0], Math.min(clamps[k][1], v))
             } else if (k === "materialYou") {
                 if (typeof v === "boolean") out[k] = v
             } else if (k === "customAccent") {
@@ -123,8 +130,10 @@ SettingsGroup {
                     out[k] = Theme.hexOr(v.trim(), "#7c9cff")
             } else if (k === "accent") {
                 if (typeof v === "string") {
-                    const cleaned = v.replace(/[\x00-\x1f\x7f]/g, "").trim()
-                    if (cleaned.length > 0 && cleaned.length <= 24)
+                    const cleaned = v.replace(/[\u0000-\u001f\u007f]/g, "").trim()
+                    if (cleaned === "custom"
+                        || Theme.accentNames.indexOf(cleaned) >= 0
+                        || Theme.retroAccentNames.indexOf(cleaned) >= 0)
                         out[k] = cleaned
                 }
             }
@@ -138,14 +147,40 @@ SettingsGroup {
         Router.toast(qsTr("Copied preset JSON"), "info")
     }
 
+    function utf8Length(s) {
+        let bytes = 0
+        for (let i = 0; i < s.length; i++) {
+            const c = s.charCodeAt(i)
+            if (c < 0x80) bytes += 1
+            else if (c < 0x800) bytes += 2
+            else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+                const next = s.charCodeAt(i + 1)
+                if (next >= 0xdc00 && next <= 0xdfff) {
+                    bytes += 4
+                    i++
+                } else {
+                    bytes += 3
+                }
+            } else {
+                bytes += 3
+            }
+        }
+        return bytes
+    }
+
     function importPreset(raw) {
         if (typeof raw !== "string" || raw.trim().length === 0) {
             Router.toast(qsTr("Paste valid preset JSON first"), "error")
             return false
         }
+        const trimmed = raw.trim()
+        if (trimmed.length > maxPayloadBytes || utf8Length(trimmed) > maxPayloadBytes) {
+            Router.toast(qsTr("Preset JSON is too large"), "error")
+            return false
+        }
         let parsed
         try {
-            parsed = JSON.parse(raw.trim())
+            parsed = JSON.parse(trimmed)
         } catch (e) {
             Router.toast(qsTr("Invalid preset JSON"), "error")
             return false
@@ -154,7 +189,14 @@ SettingsGroup {
             Router.toast(qsTr("Invalid preset format"), "error")
             return false
         }
-        const source = parsed.settings && typeof parsed.settings === "object" ? parsed.settings : parsed
+        let source = parsed
+        if (Object.prototype.hasOwnProperty.call(parsed, "settings")) {
+            if (!parsed.settings || typeof parsed.settings !== "object" || Array.isArray(parsed.settings)) {
+                Router.toast(qsTr("Invalid preset format"), "error")
+                return false
+            }
+            source = parsed.settings
+        }
         const clean = sanitizeSettings(source)
         if (!clean) {
             Router.toast(qsTr("No valid theme settings found in JSON"), "error")
@@ -187,11 +229,13 @@ SettingsGroup {
         iconName: "bookmark"
         title: qsTr("Save current look")
         description: qsTr("Stored locally on this device (up to %1 presets)").arg(panel.maxPresets)
-        Row {
+        wide: Theme.compact
+        Flow {
+            width: Theme.compact ? parent.controlLimit : implicitWidth
             spacing: 8
             TextField {
                 id: nameField
-                width: Theme.compact ? Math.max(100, panel.width - 210) : 160
+                width: Theme.compact ? Math.max(120, parent.width - 156) : 160
                 height: 36
                 maximumLength: 40
                 placeholderText: qsTr("Preset name")
@@ -231,7 +275,9 @@ SettingsGroup {
             iconName: "palette"
             title: modelData.name
             description: panel.summaryText(modelData)
-            Row {
+            wide: Theme.compact
+            Flow {
+                width: Theme.compact ? parent.controlLimit : implicitWidth
                 spacing: 6
                 ScButton {
                     text: qsTr("Apply")
@@ -249,10 +295,29 @@ SettingsGroup {
                     text: qsTr("Delete")
                     compact: true
                     variant: "ghost"
-                    onClicked: panel.deletePreset(modelData.id)
+                    onClicked: {
+                        panel.pendingDelete = modelData
+                        deletePresetDialog.open()
+                    }
                 }
             }
         }
+    }
+
+    ConfirmDialog {
+        id: deletePresetDialog
+        heading: qsTr("Delete preset?")
+        message: panel.pendingDelete ? qsTr("Remove “%1” from your saved presets on this device?").arg(panel.pendingDelete.name) : ""
+        confirmText: qsTr("Delete")
+        destructive: true
+        onConfirmed: {
+            if (panel.pendingDelete) {
+                panel.deletePreset(panel.pendingDelete.id)
+                Router.toast(qsTr("Deleted “%1”").arg(panel.pendingDelete.name), "info")
+                panel.pendingDelete = null
+            }
+        }
+        onDeclined: panel.pendingDelete = null
     }
 
     Text {
