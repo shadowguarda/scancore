@@ -257,6 +257,10 @@ Item {
     function togglePause() { player.togglePause(); interacted() }
     // A watch party's host playing or paused.
     function setPlaying(on) { if (player.loaded && !player.ended && on === player.paused) player.togglePause() }
+    readonly property int seekStep: {
+        const n = Number(App.settings.playerSeekStep)
+        return [5, 10, 15, 30].indexOf(n) >= 0 ? n : 10
+    }
     function seekBy(seconds) {
         manuallySeeking()
         if (phone && player.duration > 0)
@@ -628,12 +632,12 @@ Item {
         id: ten
         property bool ahead: false
         iconName: ahead ? "rotate-cw" : "rotate-ccw"
-        tip: (ahead ? qsTr("Forward 10 seconds") : qsTr("Back 10 seconds")) + (root.phone ? "" : root.keyHint(ahead ? "player.forward" : "player.backward"))
-        onClicked: { spin.restart(); root.seekBy(ahead ? 10 : -10) }
+        tip: (ahead ? qsTr("Forward %1 seconds").arg(root.seekStep) : qsTr("Back %1 seconds").arg(root.seekStep)) + (root.phone ? "" : root.keyHint(ahead ? "player.forward" : "player.backward"))
+        onClicked: { spin.restart(); root.seekBy(ahead ? root.seekStep : -root.seekStep) }
         Text {
             anchors.centerIn: parent
             anchors.verticalCenterOffset: ten.iconSize > 24 ? 1 : 0.5
-            text: "10"
+            text: String(root.seekStep)
             color: PlayerLook.text
             font.family: Theme.fontSans
             font.pixelSize: Math.round(ten.iconSize * 0.34)
@@ -1180,8 +1184,8 @@ Item {
     Shortcut { sequences: Keymap.sequences("player.pause"); enabled: !root.controlsLocked && root.visible && player.available; onActivated: root.togglePause() }
     // A TV: the D-pad is WatchPage's (seeking, or moving to the controls),
     // and the remote has its own volume.
-    Shortcut { sequences: Keymap.sequences("player.forward"); enabled: !root.controlsLocked && root.visible && player.available && !App.tv; onActivated: root.seekBy(10) }
-    Shortcut { sequences: Keymap.sequences("player.backward"); enabled: !root.controlsLocked && root.visible && player.available && !App.tv; onActivated: root.seekBy(-10) }
+    Shortcut { sequences: Keymap.sequences("player.forward"); enabled: !root.controlsLocked && root.visible && player.available && !App.tv; onActivated: root.seekBy(root.seekStep) }
+    Shortcut { sequences: Keymap.sequences("player.backward"); enabled: !root.controlsLocked && root.visible && player.available && !App.tv; onActivated: root.seekBy(-root.seekStep) }
     Shortcut { sequences: Keymap.sequences("player.volumeUp"); enabled: !root.controlsLocked && root.visible && player.available && !App.tv; onActivated: root.changeVolume(5) }
     Shortcut { sequences: Keymap.sequences("player.volumeDown"); enabled: !root.controlsLocked && root.visible && player.available && !App.tv; onActivated: root.changeVolume(-5) }
     Shortcut { sequences: Keymap.sequences("player.mute"); enabled: !root.controlsLocked && root.visible && player.available; onActivated: { const off = !player.muted; player.muted = off; hands.say(off ? qsTr("Muted") : qsTr("Sound on")) } }

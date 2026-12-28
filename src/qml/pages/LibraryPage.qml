@@ -46,6 +46,19 @@ Item {
     ]
 
     readonly property string sort: Router.sortOf("librarySort", media, category) || "updates"
+    function defaultSortDir(mode) { return mode === "title" || mode === "source" ? "asc" : "desc" }
+    readonly property string sortDir: {
+        const stored = (App.settings.librarySortDir || {})[media + ":" + category]
+        return stored === "asc" || stored === "desc" ? stored : defaultSortDir(sort)
+    }
+    function setSortDir(dir) {
+        const next = dir === "asc" ? "asc" : "desc"
+        if (next === sortDir) return
+        const map = Object.assign({}, App.settings.librarySortDir || {})
+        map[media + ":" + category] = next
+        slide.turn(0, () => App.setSetting("librarySortDir", map))
+    }
+    function toggleSortDir() { setSortDir(sortDir === "asc" ? "desc" : "asc") }
     readonly property var categories: Router.libraryCategories(media)
     // The app's own lists show once something is on them (or while open).
     readonly property var lists: categories.filter(c => c.custom || counts[c.value] > 0 || c.value === category)
@@ -133,19 +146,44 @@ Item {
     function sameView(v) {
         const plain = r => JSON.stringify(Object.keys(r || {}).sort().map(k => [k, typeof r[k] === "string" ? r[k] : Array.from(r[k]).sort()]))
         return v.category === category && (v.downloaded || "") === downloadedFilter && (v.unread || "") === unreadFilter && plain(v.rules) === plain(filters)
+            && (!v.sort || v.sort === sort) && (!v.sortDir || v.sortDir === sortDir) && (!v.view || v.view === view)
     }
     readonly property var savedView: filterCount > 0 ? views.find(sameView) || null : null
     function openView(v) {
+        const nextCat = v.category || "all"
         slide.turn(0, () => {
             App.setSetting("libraryDownloaded", v.downloaded || "")
             App.setSetting("libraryUnread", v.unread || "")
             setFilters(v.rules || {})
-            App.setSetting("libraryCategory", v.category || "all")
+            App.setSetting("libraryCategory", nextCat)
+            if (v.sort) Router.setSortOf("librarySort", media, nextCat, v.sort)
+            if (v.sortDir === "asc" || v.sortDir === "desc") {
+                const map = Object.assign({}, App.settings.librarySortDir || {})
+                map[media + ":" + nextCat] = v.sortDir
+                App.setSetting("librarySortDir", map)
+            }
+            if (v.view === "grid" || v.view === "compact" || v.view === "list")
+                App.setSetting("libraryView", v.view)
         })
+    }
+    function duplicateView(v) {
+        const all = Array.from(App.settings.libraryViews || [])
+        const copy = Object.assign({}, v, { id: String(Date.now()) + "-" + all.length, name: qsTr("%1 copy").arg(v.name) })
+        App.setSetting("libraryViews", all.concat([copy]))
+        Router.toast(qsTr("%1 duplicated").arg(v.name), "success")
+    }
+    function updateView(v) {
+        const all = Array.from(App.settings.libraryViews || [])
+        const updated = { category: page.category, downloaded: page.downloadedFilter, unread: page.unreadFilter,
+                          rules: page.filters, sort: page.sort, sortDir: page.sortDir, view: page.view }
+        App.setSetting("libraryViews", all.map(x => x.id === v.id ? Object.assign({}, x, updated) : x))
+        Router.toast(qsTr("%1 updated").arg(v.name), "success")
     }
     function nameView(id, name) { viewName.ask(id, name) }
     function viewMenu(chip, x, y, v) {
         menu.openAt(chip, x, y, [
+            { text: qsTr("Update from current"), icon: "refresh-cw", run: () => updateView(v) },
+            { text: qsTr("Duplicate"), icon: "copy", run: () => duplicateView(v) },
             { text: qsTr("Rename"), icon: "pencil", run: () => nameView(v.id, v.name) },
             { text: qsTr("Remove"), icon: "trash", danger: true, run: () => {
                 const was = Array.from(App.settings.libraryViews || [])
@@ -220,11 +258,14 @@ Item {
         })
         // "updates" keeps the stored order: new chapters first, then recent.
         // (What it goes by is read once for each, not at every comparison.)
-        if (sort === "title") return out.map(e => [String(e.title || ""), e]).sort((a, b) => a[0].localeCompare(b[0])).map(r => r[1])
-        if (sort === "recent") return out.map(e => [e.progressAt || 0, e]).sort((a, b) => b[0] - a[0]).map(r => r[1])
-        if (sort === "added") return out.map(e => [e.addedAt || 0, e]).sort((a, b) => b[0] - a[0]).map(r => r[1])
-        if (sort === "unread") return out.map(e => [e.unread || 0, e.progressAt || 0, e]).sort((a, b) => b[0] - a[0] || b[1] - a[1]).map(r => r[2])
-        return out
+        const dir = sortDir === "asc" ? 1 : -1
+        if (sort === "title") return out.map(e => [String(e.title || ""), e]).sort((a, b) => a[0].localeCompare(b[0]) * dir).map(r => r[1])
+        if (sort === "source") return out.map(e => [String(e.sourceLabel || e.source || ""), String(e.title || ""), e]).sort((a, b) => (a[0].localeCompare(b[0]) || a[1].localeCompare(b[1])) * dir).map(r => r[2])
+        if (sort === "progress") return out.map(e => [Number(Seasons.share(e)) || 0, String(e.title || ""), e]).sort((a, b) => ((a[0] - b[0]) || a[1].localeCompare(b[1])) * dir).map(r => r[2])
+        if (sort === "recent") return out.map(e => [e.progressAt || 0, e]).sort((a, b) => (a[0] - b[0]) * dir).map(r => r[1])
+        if (sort === "added") return out.map(e => [e.addedAt || 0, e]).sort((a, b) => (a[0] - b[0]) * dir).map(r => r[1])
+        if (sort === "unread") return out.map(e => [e.unread || 0, e.progressAt || 0, e]).sort((a, b) => ((a[0] - b[0]) || (a[1] - b[1])) * dir).map(r => r[2])
+        return sortDir === "asc" ? out.slice().reverse() : out
     }
     // Shows' logos, there before their pages are.
     Timer {
@@ -250,7 +291,15 @@ Item {
         slide.turn(Math.sign(to - from), () => { if (leaves) clearFilters(); App.setSetting(key, value) })
     }
     // Each list in its own order.
-    function pickSort(value) { if (value !== sort) slide.turn(0, () => Router.setSortOf("librarySort", media, category, value)) }
+    function pickSort(value) {
+        if (value === sort) { toggleSortDir(); return }
+        slide.turn(0, () => {
+            Router.setSortOf("librarySort", media, category, value)
+            const map = Object.assign({}, App.settings.librarySortDir || {})
+            delete map[media + ":" + category]
+            App.setSetting("librarySortDir", map)
+        })
+    }
     readonly property string categoryLabel: category === "favourites" ? qsTr("Favourites") : category === "new" ? qsTr("New")
         : (categories.find(c => c.value === category) || { label: "" }).label
 
@@ -272,8 +321,9 @@ Item {
     property int songsShown: 50
     readonly property var sortOptions: [{ value: "updates", label: qsTr("New chapters first") },
         { value: "recent", label: media === "anime" ? qsTr("Recently watched") : qsTr("Recently read") },
-        { value: "added", label: qsTr("Recently added") }, { value: "title", label: qsTr("Title A–Z") },
-        { value: "unread", label: media === "anime" ? qsTr("Most unwatched") : qsTr("Most unread") }]
+        { value: "added", label: qsTr("Recently added") }, { value: "title", label: qsTr("Title") },
+        { value: "unread", label: media === "anime" ? qsTr("Unwatched count") : qsTr("Unread count") },
+        { value: "progress", label: qsTr("Progress %") }, { value: "source", label: qsTr("Source") }]
     readonly property var viewOptions: [{ value: "grid", icon: "layout-grid", label: qsTr("Grid") },
         { value: "compact", icon: "grid-2x2", label: qsTr("Compact grid") }, { value: "list", icon: "list", label: qsTr("List") }]
 
@@ -311,6 +361,32 @@ Item {
         const s = {}
         for (const e of entries) s[e.id] = true
         selection = s
+    }
+    function invertSelection() {
+        const s = {}
+        for (const e of entries) if (!selection[e.id]) s[e.id] = true
+        selection = s
+    }
+    readonly property bool allSelectedFavourited: {
+        const ids = Object.keys(selection)
+        if (ids.length === 0) return false
+        const chosen = all.filter(e => !!selection[e.id])
+        return chosen.length > 0 && chosen.every(e => !!e.favourite)
+    }
+    function favouriteSelected(on) {
+        const ids = Object.keys(selection)
+        if (ids.length === 0) return
+        for (const id of ids) Library.setFavourite(id, on)
+        Router.toast(on ? (ids.length === 1 ? qsTr("1 series favourited") : qsTr("%1 series favourited").arg(ids.length))
+                        : (ids.length === 1 ? qsTr("1 series unfavourited") : qsTr("%1 series unfavourited").arg(ids.length)), "success")
+        endSelection()
+    }
+    function markSeenSelected() {
+        const ids = Object.keys(selection)
+        if (ids.length === 0) return
+        for (const id of ids) Library.markSeen(id)
+        Router.toast(ids.length === 1 ? qsTr("1 series marked seen") : qsTr("%1 series marked seen").arg(ids.length), "success")
+        endSelection()
     }
     function endSelection() { selecting = false; selection = ({}) }
     function moveSelected() {
@@ -406,10 +482,13 @@ Item {
         placeholder: qsTr("Name")
         confirmText: viewId ? qsTr("Rename") : qsTr("Save")
         onConfirmed: {
+            const clean = String(value || "").replace(/[\u0000-\u001f\u007f]/g, "").trim()
+            if (!clean) return
             const all = Array.from(App.settings.libraryViews || [])
-            if (viewId) App.setSetting("libraryViews", all.map(v => v.id === viewId ? Object.assign({}, v, { name: value }) : v))
-            else App.setSetting("libraryViews", all.concat([{ id: String(Date.now()), name: value, media: page.media, category: page.category,
-                                                             downloaded: page.downloadedFilter, unread: page.unreadFilter, rules: page.filters }]))
+            if (viewId) App.setSetting("libraryViews", all.map(v => v.id === viewId ? Object.assign({}, v, { name: clean }) : v))
+            else App.setSetting("libraryViews", all.concat([{ id: String(Date.now()), name: clean, media: page.media, category: page.category,
+                                                             downloaded: page.downloadedFilter, unread: page.unreadFilter, rules: page.filters,
+                                                             sort: page.sort, sortDir: page.sortDir, view: page.view }]))
         }
         function ask(id, name) { viewId = id; value = name; open() }
     }
@@ -534,6 +613,13 @@ Item {
                     tip: qsTr("Select all")
                     Accessible.name: tip
                     onClicked: page.selectAll()
+                }
+                RoundButton {
+                    visible: page.selecting
+                    iconName: "arrow-left-right"
+                    tip: qsTr("Invert selection")
+                    Accessible.name: tip
+                    onClicked: page.invertSelection()
                 }
                 RoundButton {
                     id: checkButton
@@ -822,6 +908,8 @@ Item {
         hint: qsTr("Tap series to pick them")
         onClosed: page.endSelection()
         actions: [
+            { text: page.allSelectedFavourited ? qsTr("Unfavourite") : qsTr("Favourite"), icon: "heart", run: () => page.favouriteSelected(!page.allSelectedFavourited) },
+            { text: qsTr("Mark seen"), icon: "check-check", run: () => page.markSeenSelected() },
             { text: page.onlySet ? qsTr("Separate") : qsTr("Combine"), icon: "layers", enabled: page.selectedCount > 1, run: () => page.combineSelected() },
             { text: qsTr("Move to another source"), icon: "arrow-right-left", visible: page.media !== "anime", run: () => page.moveSelected() },
             { text: qsTr("Lists"), icon: "library", run: (b) => Router.listMenu(Object.keys(page.selection), page.media, b, 0, -6, null, () => page.endSelection()) },

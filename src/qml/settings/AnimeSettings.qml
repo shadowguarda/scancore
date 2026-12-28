@@ -3,8 +3,34 @@ import QtQuick.Dialogs
 import Scancore
 
 SettingsPane {
+    id: animePane
     title: qsTranslate("ShowsPage", "Shows")
     iconName: "tv"
+
+    readonly property int seekStep: {
+        const n = Number(App.settings.playerSeekStep)
+        return [5, 10, 15, 30].indexOf(n) >= 0 ? n : 10
+    }
+    readonly property real holdRate: {
+        const n = Number(App.settings.playerHoldRate)
+        return [1.5, 2, 2.5, 3].indexOf(n) >= 0 ? n : 2
+    }
+    readonly property var playerQuickPresets: [
+        { label: qsTr("Anime Classic"), prefs: { playerSkin: "classic", playerFit: "fit", subtitleScale: 1, subtitleBox: false, autoSkip: false, autoSkipEndings: false } },
+        { label: qsTr("Cinema Modern"), prefs: { playerSkin: "modern", playerFit: "crop", subtitleScale: 1.25, subtitleBox: true, autoSkip: true, autoSkipEndings: false } },
+        { label: qsTr("Minimal Subs"), prefs: { playerSkin: "minimal", playerFit: "fit", subtitleScale: 0.8, subtitleBox: false, autoSkip: true, autoSkipEndings: true } }
+    ]
+    function applyPlayerPrefs(prefs) {
+        if (!prefs) return
+        for (const k in prefs) App.setSetting(k, prefs[k])
+    }
+    function matchesPlayerPrefs(prefs) {
+        if (!prefs) return false
+        for (const k in prefs) {
+            if (App.settings[k] !== prefs[k]) return false
+        }
+        return true
+    }
 
     SettingsGroup {
         title: qsTr("Show covers")
@@ -62,6 +88,36 @@ SettingsPane {
 
     SettingsGroup {
         title: qsTr("Player")
+        SettingRow {
+            iconName: "sparkles"
+            title: qsTr("Quick presets")
+            wide: true
+            Flow {
+                width: parent.width
+                spacing: 8
+                Repeater {
+                    model: animePane.playerQuickPresets
+                    ScButton {
+                        required property var modelData
+                        compact: true
+                        variant: animePane.matchesPlayerPrefs(modelData.prefs) ? "primary" : "ghost"
+                        text: modelData.label
+                        onClicked: animePane.applyPlayerPrefs(modelData.prefs)
+                    }
+                }
+            }
+        }
+        SettingRow {
+            visible: Anime.nativePlayerAvailable
+            iconName: "rotate-ccw"
+            title: qsTr("Seek step")
+            description: qsTr("Skip buttons, keyboard arrows, and double-tap seek")
+            Segmented {
+                options: [{ value: 5, label: "5 s" }, { value: 10, label: "10 s" }, { value: 15, label: "15 s" }, { value: 30, label: "30 s" }]
+                value: animePane.seekStep
+                onPicked: (v) => App.setSetting("playerSeekStep", v)
+            }
+        }
         SettingRow {
             iconName: "skip-forward"
             title: qsTr("Play the next episode automatically")
@@ -372,10 +428,24 @@ SettingsPane {
         SettingRow {
             iconName: "palette"
             title: qsTr("Colour")
-            Segmented {
-                options: [{ value: "#ffffff", label: qsTr("White") }, { value: "#ffe14d", label: qsTr("Yellow") }, { value: "#b8f5ff", label: qsTr("Light blue") }]
-                value: App.settings.subtitleColor || "#ffffff"
-                onPicked: (v) => App.setSetting("subtitleColor", v)
+            wide: Theme.compact
+            Flow {
+                width: Math.min(subColorSeg.implicitWidth + 8 + customSubColorBtn.implicitWidth, parent.controlLimit)
+                spacing: 8
+                Segmented {
+                    id: subColorSeg
+                    options: [{ value: "#ffffff", label: qsTr("White") }, { value: "#ffe14d", label: qsTr("Yellow") }, { value: "#b8f5ff", label: qsTr("Light blue") }]
+                    value: App.settings.subtitleColor || "#ffffff"
+                    onPicked: (v) => App.setSetting("subtitleColor", v)
+                }
+                ScButton {
+                    id: customSubColorBtn
+                    compact: true
+                    variant: ["#ffffff", "#ffe14d", "#b8f5ff"].indexOf(String(App.settings.subtitleColor || "#ffffff").toLowerCase()) < 0 ? "primary" : "ghost"
+                    text: qsTr("Custom")
+                    Accessible.name: qsTr("Custom subtitle colour")
+                    onClicked: subColorPicker.edit(App.settings.subtitleColor || "#ffffff")
+                }
             }
         }
         SettingRow {
@@ -460,13 +530,29 @@ SettingsPane {
         }
         SettingRow {
             iconName: "rotate-ccw"
-            title: qsTr("Double tap the sides to skip 10 seconds")
+            title: qsTr("Double tap the sides to skip %1 seconds").arg(animePane.seekStep)
             Toggle { checked: App.settings.playerDoubleTapSeek !== false; onToggled: App.setSetting("playerDoubleTapSeek", checked) }
         }
         SettingRow {
             iconName: "gauge"
-            title: qsTr("Hold for 2× speed")
+            title: qsTr("Hold for %1× speed").arg(animePane.holdRate)
             Toggle { checked: App.settings.playerHoldSpeed !== false; onToggled: App.setSetting("playerHoldSpeed", checked) }
         }
+        SettingRow {
+            visible: App.settings.playerHoldSpeed !== false
+            iconName: "fast-forward"
+            title: qsTr("Hold-to-speed rate")
+            Segmented {
+                options: [{ value: 1.5, label: "1.5×" }, { value: 2, label: "2×" }, { value: 2.5, label: "2.5×" }, { value: 3, label: "3×" }]
+                value: animePane.holdRate
+                onPicked: (v) => App.setSetting("playerHoldRate", v)
+            }
+        }
+    }
+    ColorPicker {
+        id: subColorPicker
+        title: qsTr("Subtitle colour")
+        swatches: ["#ffffff", "#ffe14d", "#b8f5ff", "#a7f3d0", "#fecdd3", "#fde68a", "#e9d5ff", "#d4d4d8"]
+        onChanged: (c) => App.setSetting("subtitleColor", String(c).slice(0, 7))
     }
 }
