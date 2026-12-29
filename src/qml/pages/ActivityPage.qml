@@ -56,9 +56,13 @@ Item {
     // for again, and only while the page is seen.
     property bool stale: false
     onVisibleChanged: if (visible && stale) { stale = false; ask() }
-    Connections {
-        target: Activity
-        function onChanged() { if (!page.visible) page.stale = true; else if (!page.look || page.look.now) refresh.restart() }
+    readonly property int activityRevision: {
+        App.dependOn(Activity.revision)
+        return Activity.revision
+    }
+    onActivityRevisionChanged: {
+        if (!page.visible) page.stale = true
+        else if (!page.look || page.look.now) refresh.restart()
     }
     Timer { id: refresh; interval: 1500; onTriggered: page.ask() }
 
@@ -182,21 +186,32 @@ Item {
                 title: qsTr("Activity")
                 RoundButton {
                     iconName: "copy"
-                    tip: qsTr("Copy summary")
+                    tip: qsTr("Copy summary stats")
                     Accessible.name: tip
                     visible: page.ready && !page.nothingEver
                     onClicked: {
-                        const t = page.shown || {}
-                        const totalSeconds = Number(t.comic?.seconds || 0) + Number(t.novel?.seconds || 0)
-                            + Number(t.anime?.seconds || 0) + Number(t.music?.seconds || 0)
-                        const totalUnits = Number(t.comic?.units || 0) + Number(t.novel?.units || 0)
-                            + Number(t.anime?.units || 0)
+                        const t = page.shown || ({})
+                        const comic = t.comic || ({})
+                        const novel = t.novel || ({})
+                        const anime = t.anime || ({})
+                        const music = t.music || ({})
+                        const cSec = Number(comic.seconds || 0)
+                        const nSec = Number(novel.seconds || 0)
+                        const aSec = Number(anime.seconds || 0)
+                        const mSec = Number(music.seconds || 0)
+                        const totalSeconds = cSec + nSec + aSec + mSec
+                        const totalUnits = Number(comic.units || 0) + Number(novel.units || 0) + Number(anime.units || 0)
+                        const ever = (page.look && page.look.ever) ? page.look.ever : ({})
                         const lines = [
                             qsTr("SCANCORE Activity (%1)").arg(page.when || page.span),
                             qsTr("Time: %1").arg(page.duration(totalSeconds)),
-                            qsTr("Units: %1").arg(page.count(Math.round(totalUnits))),
-                            qsTr("Streak: %1 days (best %2)").arg(page.look?.ever?.streak || 0).arg(page.look?.ever?.longest || 0)
+                            qsTr("Units: %1").arg(page.count(Math.round(totalUnits)))
                         ]
+                        if (cSec >= 60 || Number(comic.units || 0) > 0) lines.push(qsTr("Comics: %1").arg(page.duration(cSec)))
+                        if (aSec >= 60 || Number(anime.units || 0) > 0) lines.push(qsTranslate("ShowsPage", "Shows") + ": " + page.duration(aSec))
+                        if (mSec >= 60 || Number(music.units || 0) > 0) lines.push(qsTr("Music: %1").arg(page.duration(mSec)))
+                        if (nSec >= 60 || Number(novel.units || 0) > 0) lines.push(qsTr("Novels: %1").arg(page.duration(nSec)))
+                        lines.push(qsTr("Streak: %1 days (best %2)").arg(Number(ever.streak || 0)).arg(Number(ever.longest || 0)))
                         App.copy(lines.join("\n"))
                         Router.toast(qsTr("Activity summary copied"), "success")
                     }

@@ -55,6 +55,21 @@ Item {
                 RoundButton { visible: Router.wrappedOut && page.ready; iconName: "sparkles"; tip: qsTr("Wrapped"); onClicked: Router.openWrapped(page.year) }
                 RoundButton { iconName: "chevron-left"; tip: String(page.year - 1); onClicked: page.year -= 1 }
                 RoundButton { visible: page.year < new Date().getFullYear(); iconName: "chevron-right"; tip: String(page.year + 1); onClicked: page.year += 1 }
+                RoundButton {
+                    visible: page.ready && page.figures.length > 0
+                    iconName: "copy"
+                    tip: qsTr("Copy text summary")
+                    Accessible.name: tip
+                    onClicked: {
+                        const lines = [qsTr("SCANCORE %1 in Review").arg(page.year)]
+                        for (let i = 0; i < page.figures.length; ++i) {
+                            const f = page.figures[i]
+                            lines.push(f.name + ": " + f.text)
+                        }
+                        App.copy(lines.join("\n"))
+                        Router.toast(qsTr("Year summary copied"), "success")
+                    }
+                }
                 RoundButton { visible: page.ready; iconName: "download"; tip: qsTr("Save picture"); onClicked: saveDialog.open() }
             }
             Item { width: 1; height: 14 }

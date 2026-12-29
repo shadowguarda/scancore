@@ -634,45 +634,139 @@ Rectangle {
                             }
                         }
                     }
-                    // Sleep timer pill with remaining countdown badge.
-                    AbstractButton {
-                        id: sleepChip
+                    // Sleep timer pill with extend buttons (+5 / +15 min) and Copy song & artist action.
+                    Flow {
                         anchors.horizontalCenter: parent.horizontalCenter
                         visible: !!page.song
-                        height: 28
-                        width: sleepChipRow.implicitWidth + 24
-                        hoverEnabled: !Theme.touch
-                        Accessible.name: page.sleepActive
-                            ? qsTr("Sleep timer: %1 remaining").arg(page.formatTime(page.sleepRemainingSec))
-                            : qsTr("Sleep timer")
-                        onClicked: sleepMenu.open()
-                        background: Rectangle {
-                            radius: 14
-                            color: page.sleepActive
-                                ? Qt.rgba(PlayerLook.accent.r, PlayerLook.accent.g, PlayerLook.accent.b, sleepChip.pressed ? 0.34 : 0.22)
-                                : Qt.rgba(1, 1, 1, sleepChip.pressed ? 0.18 : sleepChip.hovered || sleepMenu.opened ? 0.14 : 0.08)
-                            border.width: 1
-                            border.color: page.sleepActive ? PlayerLook.accent : Qt.rgba(1, 1, 1, 0.12)
-                        }
-                        contentItem: Row {
-                            id: sleepChipRow
-                            anchors.centerIn: parent
-                            spacing: 6
-                            Icon {
-                                anchors.verticalCenter: parent.verticalCenter
-                                name: "moon"
-                                size: 13
-                                color: page.sleepActive ? PlayerLook.accent : Qt.rgba(1, 1, 1, 0.78)
+                        spacing: 6
+                        AbstractButton {
+                            id: sleepChip
+                            height: 28
+                            width: sleepChipRow.implicitWidth + 24
+                            hoverEnabled: !Theme.touch
+                            Accessible.name: page.sleepActive
+                                ? qsTr("Sleep timer: %1 remaining").arg(page.formatTime(page.sleepRemainingSec))
+                                : qsTr("Sleep timer")
+                            onClicked: sleepMenu.open()
+                            background: Rectangle {
+                                radius: 14
+                                color: page.sleepActive
+                                    ? Qt.rgba(PlayerLook.accent.r, PlayerLook.accent.g, PlayerLook.accent.b, sleepChip.pressed ? 0.34 : 0.22)
+                                    : Qt.rgba(1, 1, 1, sleepChip.pressed ? 0.18 : sleepChip.hovered || sleepMenu.opened ? 0.14 : 0.08)
+                                border.width: 1
+                                border.color: page.sleepActive ? PlayerLook.accent : Qt.rgba(1, 1, 1, 0.12)
                             }
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: page.sleepActive
-                                    ? page.formatTime(page.sleepRemainingSec)
-                                    : qsTr("Sleep")
-                                color: page.sleepActive ? "#ffffff" : Qt.rgba(1, 1, 1, 0.78)
+                            contentItem: Row {
+                                id: sleepChipRow
+                                anchors.centerIn: parent
+                                spacing: 6
+                                Icon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "moon"
+                                    size: 13
+                                    color: page.sleepActive ? PlayerLook.accent : Qt.rgba(1, 1, 1, 0.78)
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: page.sleepActive
+                                        ? page.formatTime(page.sleepRemainingSec)
+                                        : qsTr("Sleep")
+                                    color: page.sleepActive ? "#ffffff" : Qt.rgba(1, 1, 1, 0.78)
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: Theme.textXs
+                                    font.weight: page.sleepActive ? Font.DemiBold : Font.Medium
+                                }
+                            }
+                        }
+                        AbstractButton {
+                            id: extendSleep5
+                            visible: page.sleepActive
+                            height: 28
+                            width: extendSleep5Label.implicitWidth + 16
+                            hoverEnabled: !Theme.touch
+                            Accessible.name: qsTr("Extend sleep timer by 5 minutes")
+                            onClicked: page.setSleep(Math.max(1, Math.ceil(page.sleepRemainingSec / 60)) + 5)
+                            background: Rectangle {
+                                radius: 14
+                                color: Qt.rgba(1, 1, 1, extendSleep5.pressed ? 0.22 : extendSleep5.hovered ? 0.16 : 0.10)
+                                border.width: 1
+                                border.color: Qt.rgba(1, 1, 1, 0.18)
+                            }
+                            contentItem: Text {
+                                id: extendSleep5Label
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                text: qsTr("+5m")
+                                color: "#ffffff"
                                 font.family: Theme.fontSans
                                 font.pixelSize: Theme.textXs
-                                font.weight: page.sleepActive ? Font.DemiBold : Font.Medium
+                                font.weight: Font.Medium
+                            }
+                        }
+                        AbstractButton {
+                            id: extendSleep15
+                            visible: page.sleepActive
+                            height: 28
+                            width: extendSleep15Label.implicitWidth + 16
+                            hoverEnabled: !Theme.touch
+                            Accessible.name: qsTr("Extend sleep timer by 15 minutes")
+                            onClicked: page.setSleep(Math.max(1, Math.ceil(page.sleepRemainingSec / 60)) + 15)
+                            background: Rectangle {
+                                radius: 14
+                                color: Qt.rgba(1, 1, 1, extendSleep15.pressed ? 0.22 : extendSleep15.hovered ? 0.16 : 0.10)
+                                border.width: 1
+                                border.color: Qt.rgba(1, 1, 1, 0.18)
+                            }
+                            contentItem: Text {
+                                id: extendSleep15Label
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                text: qsTr("+15m")
+                                color: "#ffffff"
+                                font.family: Theme.fontSans
+                                font.pixelSize: Theme.textXs
+                                font.weight: Font.Medium
+                            }
+                        }
+                        AbstractButton {
+                            id: copySongChip
+                            height: 28
+                            width: copySongRow.implicitWidth + 20
+                            hoverEnabled: !Theme.touch
+                            Accessible.name: qsTr("Copy song and artist")
+                            onClicked: {
+                                if (!page.song) return
+                                const title = String(page.song.title || "").trim()
+                                const artists = String(MusicQueue.artistsOf(page.song) || "").trim()
+                                const text = title && artists ? (title + " — " + artists) : (title || artists)
+                                if (!text) return
+                                App.copy(text)
+                                Router.toast(qsTr("Copied song & artist"))
+                            }
+                            background: Rectangle {
+                                radius: 14
+                                color: Qt.rgba(1, 1, 1, copySongChip.pressed ? 0.18 : copySongChip.hovered ? 0.14 : 0.08)
+                                border.width: 1
+                                border.color: Qt.rgba(1, 1, 1, 0.12)
+                            }
+                            contentItem: Row {
+                                id: copySongRow
+                                anchors.centerIn: parent
+                                spacing: 5
+                                Icon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "copy"
+                                    size: 12
+                                    color: Qt.rgba(1, 1, 1, 0.78)
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: qsTr("Copy")
+                                    color: Qt.rgba(1, 1, 1, 0.78)
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: Theme.textXs
+                                    font.weight: Font.Medium
+                                }
                             }
                         }
                     }
