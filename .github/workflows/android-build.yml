@@ -218,6 +218,104 @@ jobs:
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
           ls -lh dist
 
+      - name: Diagnose qmlcachegen crash (if failed)
+        if: failure()
+        run: |
+          set +e
+          HOST_QT="$(dirname "$QT_ROOT_DIR")/gcc_64"
+          echo "=== qmlcachegen binary ==="
+          QMLCACHEGEN="$HOST_QT/libexec/qmlcachegen"
+          [ -x "$QMLCACHEGEN" ] || QMLCACHEGEN="$(find "$HOST_QT" -name qmlcachegen -type f 2>/dev/null | head -1)"
+          echo "HOST_QT=$HOST_QT"
+          echo "QMLCACHEGEN=$QMLCACHEGEN"
+          [ -n "$QMLCACHEGEN" ] && "$QMLCACHEGEN" --version || true
+
+          if [ ! -d build ]; then
+            echo "build/ directory missing; nothing to diagnose."
+            exit 0
+          fi
+
+          python3 - <<'PY'
+          import os, re, shlex, shutil, subprocess, sys
+
+          def find_cmd():
+              out = subprocess.run(
+                  ["ninja", "-C", "build", "-t", "commands"],
+                  capture_output=True, text=True
+              )
+              if out.returncode != 0:
+                  print("ninja -t commands failed:", out.stderr, flush=True)
+                  return None
+              lines = out.stdout.splitlines()
+              for pattern in (r"qmlcachegen.*ThemePresetsPanel\.qml", r"qmlcachegen.*themepresetspanel"):
+                  matches = [l for l in lines if re.search(pattern, l, re.IGNORECASE)]
+                  if matches:
+                      return matches[-1]
+              return None
+
+          raw = find_cmd()
+          if not raw:
+              print("No qmlcachegen command found for ThemePresetsPanel.qml", flush=True)
+              sys.exit(0)
+
+          cwd = "build"
+          target_seg = None
+          for seg in [s.strip() for s in raw.split("&&")]:
+              if seg.startswith("cd "):
+                  parts = shlex.split(seg)
+                  if len(parts) >= 2:
+                      cwd = parts[1]
+              elif "qmlcachegen" in seg:
+                  target_seg = seg
+                  break
+
+          if not target_seg:
+              print("Could not extract qmlcachegen segment from:", raw, flush=True)
+              sys.exit(0)
+
+          args = shlex.split(target_seg)
+          # Strip any leading env assignments like VAR=val
+          cmd_start = 0
+          while cmd_start < len(args) and "=" in args[cmd_start] and not args[cmd_start].startswith(("-", "/")):
+              cmd_start += 1
+          env = os.environ.copy()
+          for item in args[:cmd_start]:
+              k, v = item.split("=", 1)
+              env[k] = v
+          cmd = args[cmd_start:]
+          print(f"CWD={cwd}", flush=True)
+          print(f"EXACT_CMD={shlex.join(cmd)}", flush=True)
+
+          bc_cmd = [a for a in cmd if a != "--dump-aot-stats"]
+          if "--only-bytecode" not in bc_cmd:
+              bc_cmd.insert(1, "--only-bytecode")
+          print(f"=== Testing --only-bytecode (without --dump-aot-stats) ===", flush=True)
+          bc_res = subprocess.run(bc_cmd, cwd=cwd, env=env)
+          print(f"BYTECODE_EXIT_CODE={bc_res.returncode}", flush=True)
+
+          print("=== Testing exact qmlcachegen command ===", flush=True)
+          ex_res = subprocess.run(cmd, cwd=cwd, env=env)
+          print(f"EXACT_EXIT_CODE={ex_res.returncode}", flush=True)
+
+          if ex_res.returncode != 0 or bc_res.returncode != 0:
+              if not shutil.which("gdb"):
+                  print("=== Installing gdb ===", flush=True)
+                  subprocess.run(
+                      "sudo apt-get update -qq && sudo apt-get install -y -qq gdb >/dev/null 2>&1 || true",
+                      shell=True
+                  )
+              if shutil.which("gdb"):
+                  print("=== gdb backtrace (exact command) ===", flush=True)
+                  gdb_cmd = ["gdb", "-batch", "-ex", "run", "-ex", "bt 30", "--args"] + cmd
+                  subprocess.run(gdb_cmd, cwd=cwd, env=env)
+                  if bc_res.returncode != 0:
+                      print("=== gdb backtrace (--only-bytecode) ===", flush=True)
+                      gdb_bc = ["gdb", "-batch", "-ex", "run", "-ex", "bt 30", "--args"] + bc_cmd
+                      subprocess.run(gdb_bc, cwd=cwd, env=env)
+              else:
+                  print("gdb not available.", flush=True)
+          PY
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: scancore-android-arm64

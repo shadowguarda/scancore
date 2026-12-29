@@ -128,19 +128,13 @@ SettingsGroup {
             return ""
         }
         const base = sanitizeName(preset.name) || qsTr("Preset")
+        const existingNames = []
+        for (let i = 0; i < presets.length; i++)
+            existingNames.push(presets[i].name.toLowerCase())
         let suffix = " copy"
         let candidate = (base.slice(0, 40 - suffix.length).trim() + suffix).slice(0, 40)
         let n = 2
-        while (n < 100) {
-            const lower = candidate.toLowerCase()
-            let taken = false
-            for (let i = 0; i < presets.length; i++) {
-                if (presets[i].name.toLowerCase() === lower) {
-                    taken = true
-                    break
-                }
-            }
-            if (!taken) break
+        while (n < 100 && existingNames.indexOf(candidate.toLowerCase()) >= 0) {
             suffix = " copy " + n
             candidate = (base.slice(0, 40 - suffix.length).trim() + suffix).slice(0, 40)
             n++
@@ -312,31 +306,6 @@ SettingsGroup {
         return true
     }
 
-    function presetBgColor(preset) {
-        const s = (preset && preset.settings) || {}
-        if (s.theme === "light") return Theme.palettes.light.bg
-        if (s.theme === "black") return "#000000"
-        if (s.theme === "system" || s.theme === "custom") return Theme.base
-        return Theme.palettes.dark.bg
-    }
-
-    function presetAccentColor(preset) {
-        const s = (preset && preset.settings) || {}
-        let isDarkBg = true
-        if (s.theme === "light") isDarkBg = false
-        else if (s.theme === "system" || s.theme === "custom") isDarkBg = Theme.dark
-        const acc = s.accent
-        if (acc === "custom" && typeof s.customAccent === "string" && /^#[0-9a-fA-F]{6}$/.test(s.customAccent.trim()))
-            return s.customAccent.trim()
-        if (typeof acc === "string" && Theme.retroAccents[acc])
-            return Theme.retroAccents[acc]
-        if (typeof acc === "string" && Theme.accents[acc]) {
-            const set = Theme.accents[acc]
-            return isDarkBg ? set.dark : set.light
-        }
-        return Theme.accent
-    }
-
     function summaryText(preset) {
         const s = preset.settings || {}
         const parts = []
@@ -397,8 +366,6 @@ SettingsGroup {
         SettingRow {
             id: presetRow
             required property var modelData
-            readonly property color swatchBg: panel.presetBgColor(modelData)
-            readonly property color swatchAccent: panel.presetAccentColor(modelData)
             iconName: "palette"
             title: modelData.name
             description: panel.summaryText(modelData)
@@ -409,14 +376,15 @@ SettingsGroup {
                 Item {
                     width: 28
                     height: 32
-                    Accessible.role: Accessible.Graphic
-                    Accessible.name: qsTr("Color preview for %1").arg(presetRow.modelData.name)
                     Rectangle {
                         width: 28
                         height: 18
                         anchors.centerIn: parent
                         radius: Theme.radiusSm
-                        color: presetRow.swatchBg
+                        color: presetRow.modelData.settings.theme === "light" ? Theme.palettes.light.bg
+                             : presetRow.modelData.settings.theme === "black" ? "#000000"
+                             : (presetRow.modelData.settings.theme === "system" || presetRow.modelData.settings.theme === "custom") ? Theme.base
+                             : Theme.palettes.dark.bg
                         border.width: 1
                         border.color: Theme.borderStrong
                         Rectangle {
@@ -424,7 +392,21 @@ SettingsGroup {
                             height: 8
                             radius: 4
                             anchors.centerIn: parent
-                            color: presetRow.swatchAccent
+                            color: (presetRow.modelData.settings.accent === "custom"
+                                    && typeof presetRow.modelData.settings.customAccent === "string"
+                                    && /^#[0-9a-fA-F]{6}$/.test(presetRow.modelData.settings.customAccent.trim()))
+                                   ? presetRow.modelData.settings.customAccent.trim()
+                                 : (typeof presetRow.modelData.settings.accent === "string"
+                                    && Theme.retroAccents[presetRow.modelData.settings.accent])
+                                   ? Theme.retroAccents[presetRow.modelData.settings.accent]
+                                 : (typeof presetRow.modelData.settings.accent === "string"
+                                    && Theme.accents[presetRow.modelData.settings.accent])
+                                   ? ((presetRow.modelData.settings.theme === "light" ? false
+                                       : (presetRow.modelData.settings.theme === "system" || presetRow.modelData.settings.theme === "custom") ? Theme.dark
+                                       : true)
+                                      ? Theme.accents[presetRow.modelData.settings.accent].dark
+                                      : Theme.accents[presetRow.modelData.settings.accent].light)
+                                 : Theme.accent
                         }
                     }
                 }
