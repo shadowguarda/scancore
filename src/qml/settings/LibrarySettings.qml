@@ -14,7 +14,7 @@ SettingsPane {
             Select {
                 model: [{ value: 0, label: qsTr("Never") }, { value: 1, label: qsTr("Every hour") }, { value: 2, label: qsTr("Every 2 hours") },
                         { value: 6, label: qsTr("Every 6 hours") }, { value: 24, label: qsTr("Once a day") }]
-                value: App.settings.libraryCheckHours
+                value: App.settings.libraryCheckHours === undefined ? 2 : Number(App.settings.libraryCheckHours)
                 onPicked: (v) => App.setSetting("libraryCheckHours", v)
             }
         }

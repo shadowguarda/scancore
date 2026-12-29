@@ -78,11 +78,7 @@ SettingsPane {
             iconName: "sparkles"
             title: qsTr("Reduce motion")
             description: qsTr("Minimizes transitions, stagger and parallax.")
-            Toggle {
-                Accessible.name: qsTr("Reduce motion")
-                checked: App.settings.reducedMotion === true
-                onToggled: App.setSetting("reducedMotion", checked)
-            }
+            Toggle { checked: App.settings.reducedMotion === true; onToggled: App.setSetting("reducedMotion", checked) }
         }
         SettingRow {
             iconName: "gauge"
@@ -162,6 +158,38 @@ SettingsPane {
             iconName: "highlighter"
             title: qsTr("Highlight text while reading aloud")
             Toggle { checked: App.settings.ttsHighlight !== false; onToggled: App.setSetting("ttsHighlight", checked) }
+        }
+    }
+
+    SettingsGroup {
+        title: qsTr("Reset")
+        SettingRow {
+            iconName: "rotate-ccw"
+            title: qsTr("Reset accessibility defaults")
+            description: qsTr("Restores text size, font, motion and e-ink preferences.")
+            ScButton {
+                text: qsTr("Reset")
+                variant: "ghost"
+                onClicked: resetAccessibilityDialog.open()
+            }
+        }
+    }
+
+    ConfirmDialog {
+        id: resetAccessibilityDialog
+        heading: qsTr("Reset accessibility defaults?")
+        message: qsTr("Text size, interface font, motion settings and e-ink mode will return to their default values.")
+        confirmText: qsTr("Reset")
+        destructive: true
+        onConfirmed: {
+            App.setSetting("textScale", 1)
+            App.setSetting("uiFont", "")
+            App.setSetting("reducedMotion", false)
+            App.setSetting("motionSpeed", "default")
+            App.setSetting("motionIntensity", "full")
+            App.setSetting("eink", false)
+            App.setSetting("einkFlash", true)
+            Router.toast(qsTr("Accessibility defaults restored"), "success")
         }
     }
 }

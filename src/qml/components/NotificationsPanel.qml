@@ -69,7 +69,11 @@ Popup {
             : kind === "extensions" ? "puzzle" : kind === "app" ? "download" : kind === "comments" ? "message-circle" : kind === "friends" ? "users" : "bell"
     }
 
-    onOpened: reload()
+    onOpened: {
+        const def = App.settings.notifDefaultFilter
+        panel.filter = (def === "unread" || def === "chapters") ? def : "all"
+        reload()
+    }
     Connections {
         target: Notifications
         function onChanged() { if (panel.opened) refresh.restart() }

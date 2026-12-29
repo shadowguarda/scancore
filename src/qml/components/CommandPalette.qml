@@ -136,6 +136,32 @@ Popup {
                       App.setSetting("visualStyle", next)
                       Router.toast(qsTr("Visual style: %1").arg(next))
                   } },
+                { icon: "layers", label: qsTr("Cycle page transitions"), detail: Motion.transitionStyle,
+                  run: () => {
+                      const order = ["slide", "fade", "minimal", "scale", "none"]
+                      const idx = order.indexOf(Motion.transitionStyle)
+                      const next = order[(idx + 1) % order.length]
+                      App.setSetting("transitionStyle", next)
+                      Router.toast(qsTr("Page transitions: %1").arg(next))
+                  } },
+                { icon: "gauge", label: qsTr("Cycle animation speed"), detail: App.settings.motionSpeed || "default",
+                  run: () => {
+                      const order = ["relaxed", "default", "snappy"]
+                      const cur = App.settings.motionSpeed || "default"
+                      const idx = order.indexOf(cur)
+                      const next = order[(idx + 1) % order.length]
+                      App.setSetting("motionSpeed", next)
+                      Router.toast(qsTr("Animation speed: %1").arg(next))
+                  } },
+                { icon: "sparkles", label: qsTr("Cycle motion intensity"), detail: Motion.motionIntensity,
+                  run: () => {
+                      const order = ["full", "subtle", "off"]
+                      const idx = order.indexOf(Motion.motionIntensity)
+                      const next = order[(idx + 1) % order.length]
+                      App.setSetting("motionIntensity", next)
+                      Router.toast(qsTr("Motion intensity: %1").arg(next))
+                  } },
+                { icon: "activity", label: qsTr("Daily activity & goals"), run: () => Router.go("activity") },
                 { icon: "sparkles", label: Motion.reduced ? qsTr("Turn animations back on") : qsTr("Reduce motion"),
                   run: () => App.setSetting("reducedMotion", !Motion.reduced) },
                 { icon: "refresh-cw", label: qsTr("Check the library for new chapters"), run: () => checkLibrary() },

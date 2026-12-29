@@ -954,3 +954,157 @@ test('ReadingPreset.importJson rejects multibyte UTF-8 payloads over 64 KB even 
   assert.equal(res.ok, false)
   assert.equal(settings.readerPresets, undefined)
 })
+
+function loadAdvancedSettingsHelpers() {
+  const src = readQml('src/qml/settings/AdvancedSettings.qml')
+  const fn = extractFunction(src, 'formatFrameStats')
+  const makeArgStr = (template) => {
+    const obj = {
+      text: template,
+      arg(v) {
+        const idx = obj.nextIdx || 1
+        obj.nextIdx = idx + 1
+        obj.text = obj.text.replace(`%${idx}`, String(v))
+        return obj
+      },
+      toString() { return obj.text },
+      valueOf() { return obj.text },
+      [Symbol.toPrimitive]() { return obj.text }
+    }
+    return obj
+  }
+  const ctx = {
+    qsTr: (s) => makeArgStr(s)
+  }
+  vm.createContext(ctx)
+  vm.runInContext(fn, ctx)
+  return ctx
+}
+
+function loadUpdatesPageHelpers() {
+  const src = readQml('src/qml/pages/UpdatesPage.qml')
+  const fn = extractFunction(src, 'filterDays')
+  const ctx = {}
+  vm.createContext(ctx)
+  vm.runInContext(fn, ctx)
+  return ctx
+}
+
+function loadHistoryPageHelpers() {
+  const src = readQml('src/qml/pages/HistoryPage.qml')
+  const fn = extractFunction(src, 'filterHistoryDays')
+  const ctx = {}
+  vm.createContext(ctx)
+  vm.runInContext(fn, ctx)
+  return ctx
+}
+
+test('AdvancedSettings.formatFrameStats handles empty, normal, slow frames, and render times', () => {
+  const { formatFrameStats } = loadAdvancedSettingsHelpers()
+
+  assert.match(String(formatFrameStats(null)), /No frames captured/)
+  assert.match(String(formatFrameStats({})), /No frames captured/)
+  assert.match(String(formatFrameStats({ intervals: [], renders: [] })), /No frames captured/)
+
+  const normal = String(formatFrameStats({ intervals: [16.0, 16.0, 16.0, 16.0], renders: [] }))
+  assert.match(normal, /4 frames/)
+  assert.match(normal, /~63 fps/)
+  assert.match(normal, /0 slow/)
+  assert.doesNotMatch(normal, /render avg/)
+
+  const withSlowAndRenders = String(formatFrameStats({
+    intervals: [10, 15, 20, 30, 50],
+    renders: [2.0, 4.0, 6.0]
+  }))
+  assert.match(withSlowAndRenders, /5 frames/)
+  assert.match(withSlowAndRenders, /3 slow/)
+  assert.match(withSlowAndRenders, /avg 25\.0 ms/)
+  assert.match(withSlowAndRenders, /worst 50\.0 ms/)
+  assert.match(withSlowAndRenders, /render avg 4\.0 ms, worst 6\.0 ms/)
+})
+
+test('UpdatesPage.filterDays filters by media, title query, unreadOnly with marks override, and drops empty days', () => {
+  const { filterDays } = loadUpdatesPageHelpers()
+  const sample = [
+    {
+      day: '2026-12-28',
+      series: [
+        { id: 'c1', media: 'comic', title: 'Alpha Blade', units: [{ key: 'u1', read: false }, { key: 'u2', read: true }] },
+        { id: 'n1', media: 'novel', title: 'Beta Chronicles', units: [{ key: 'u1', read: false }] }
+      ]
+    },
+    {
+      day: '2026-12-27',
+      series: [
+        { id: 'a1', media: 'anime', title: 'Gamma Quest', units: [{ key: 'u1', read: true }] }
+      ]
+    }
+  ]
+
+  assert.equal(filterDays([], '', '', false, {}).length, 0)
+  assert.equal(filterDays(null, '', '', false, {}).length, 0)
+
+  const all = filterDays(sample, '', '', false, {})
+  assert.equal(all.length, 2)
+  assert.equal(all[0].items.length, 2)
+  assert.equal(all[1].items.length, 1)
+
+  const comics = filterDays(sample, 'comic', '', false, {})
+  assert.equal(comics.length, 1)
+  assert.equal(comics[0].items[0].series.id, 'c1')
+
+  const searched = filterDays(sample, '', '  CHRONICLES ', false, {})
+  assert.equal(searched.length, 1)
+  assert.equal(searched[0].items[0].series.id, 'n1')
+
+  // Alpha Blade has u1 unread, u2 read; overriding u1 -> read drops Alpha Blade under unreadOnly
+  const unreadDefault = filterDays(sample, '', '', true, {})
+  assert.equal(unreadDefault.length, 1)
+  assert.equal(unreadDefault[0].items.length, 2)
+
+  const unreadWithMarks = filterDays(sample, '', '', true, {
+    'c1\nu1': { read: true },
+    'a1\nu1': { read: false }
+  })
+  assert.equal(unreadWithMarks.length, 2)
+  assert.deepEqual(Array.from(unreadWithMarks[0].items, x => x.series.id), ['n1'])
+  assert.deepEqual(Array.from(unreadWithMarks[1].items, x => x.series.id), ['a1'])
+})
+
+test('HistoryPage.filterHistoryDays filters by media, title query, statusFilter, and groups consecutive days', () => {
+  const { filterHistoryDays } = loadHistoryPageHelpers()
+  const rows = [
+    { id: '1', media: 'comic', title: 'Solo Leveling', completed: false, progressAt: 100 },
+    { id: '2', media: 'novel', title: 'Shadow Slave', completed: true, progressAt: 100 },
+    { id: '3', media: 'anime', title: 'Frieren', completed: true, progressAt: 200 },
+    { id: '4', media: 'comic', title: 'Solo Dungeon', completed: false, progressAt: 200 }
+  ]
+  const labelFn = (ts) => ts === 100 ? 'Today' : 'Yesterday'
+
+  assert.equal(filterHistoryDays([], '', '', 'all', labelFn).length, 0)
+  assert.equal(filterHistoryDays(null, '', '', 'all', labelFn).length, 0)
+
+  const all = filterHistoryDays(rows, '', '', 'all', labelFn)
+  assert.equal(all.length, 2)
+  assert.equal(all[0].label, 'Today')
+  assert.equal(all[0].items.length, 2)
+  assert.equal(all[1].label, 'Yesterday')
+  assert.equal(all[1].items.length, 2)
+
+  const inProgress = filterHistoryDays(rows, '', '', 'progress', labelFn)
+  assert.equal(inProgress.length, 2)
+  assert.deepEqual(Array.from(inProgress, d => d.items[0].id), ['1', '4'])
+
+  const finished = filterHistoryDays(rows, '', '', 'finished', labelFn)
+  assert.equal(finished.length, 2)
+  assert.deepEqual(Array.from(finished, d => d.items[0].id), ['2', '3'])
+
+  const filtered = filterHistoryDays(rows, 'comic', 'solo', 'progress', labelFn)
+  assert.equal(filtered.length, 2)
+  assert.equal(filtered[0].items[0].title, 'Solo Leveling')
+  assert.equal(filtered[1].items[0].title, 'Solo Dungeon')
+
+  const none = filterHistoryDays(rows, 'novel', 'frieren', 'finished', labelFn)
+  assert.equal(none.length, 0)
+})
+

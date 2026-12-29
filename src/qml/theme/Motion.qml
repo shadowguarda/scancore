@@ -75,24 +75,38 @@ QtObject {
         return (Math.max(0, row) % 5) * step
     }
 
-    // Yugen Pulse inward press dip (1.0 when off/reduced, 0.985 subtle, 0.96 full).
-    function pulseScale(pressed) {
+    // Yugen Pulse inward press dip (1.0 when off/reduced, 0.985 subtle, 0.96 full by default).
+    function pulseScale(pressed, depth) {
         if (reduced || motionIntensity === "off" || !pressed) return 1.0
-        return motionIntensity === "subtle" ? 0.985 : 0.96
+        const full = typeof depth === "number" && isFinite(depth) && depth > 0 && depth < 1 ? depth : 0.96
+        if (motionIntensity === "subtle") return 1.0 - (1.0 - full) * 0.375
+        return full
     }
 
     // How a dialog, a sheet or a panel comes and goes: the same everywhere
     // (some used to appear and vanish in one frame).
     readonly property Transition popIn: Transition {
         ParallelAnimation {
-            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: motion.normal; easing.type: Easing.OutCubic }
-            NumberAnimation { property: "scale"; from: 0.95; to: 1; duration: motion.slow; easing.type: Easing.BezierSpline; easing.bezierCurve: motion.spring }
+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: motion.motionIntensity === "off" ? 0 : motion.normal; easing.type: Easing.OutCubic }
+            NumberAnimation {
+                property: "scale"
+                from: motion.motionIntensity === "off" ? 1 : (motion.motionIntensity === "subtle" ? 0.98 : 0.95)
+                to: 1
+                duration: motion.motionIntensity === "off" ? 0 : (motion.motionIntensity === "subtle" ? motion.normal : motion.slow)
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: motion.motionIntensity === "subtle" ? motion.smoothSettle : motion.spring
+            }
         }
     }
     readonly property Transition popOut: Transition {
         ParallelAnimation {
-            NumberAnimation { property: "opacity"; to: 0; duration: motion.fast }
-            NumberAnimation { property: "scale"; to: 0.97; duration: motion.fast }
+            NumberAnimation { property: "opacity"; to: 0; duration: motion.motionIntensity === "off" ? 0 : motion.fast; easing.type: Easing.OutCubic }
+            NumberAnimation {
+                property: "scale"
+                to: motion.motionIntensity === "off" ? 1 : (motion.motionIntensity === "subtle" ? 0.99 : 0.97)
+                duration: motion.motionIntensity === "off" ? 0 : motion.fast
+                easing.type: motion.motionIntensity === "subtle" ? Easing.OutCubic : Easing.InQuad
+            }
         }
     }
 }

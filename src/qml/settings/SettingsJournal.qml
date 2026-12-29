@@ -21,9 +21,12 @@ Item {
         customAccent: { title: qsTranslate("ThemeSettings", "Accent"), cat: "theme" },
         customTheme: { title: qsTranslate("ThemeSettings", "Custom"), cat: "theme" },
         incognito: { title: qsTranslate("PrivacySettings", "Incognito"), cat: "privacy" },
-        reducedMotion: { title: qsTranslate("InterfaceSettings", "Reduce motion"), cat: "interface" },
+        reducedMotion: { title: qsTranslate("AccessibilitySettings", "Reduce motion"), cat: "accessibility" },
+        motionSpeed: { title: qsTranslate("AccessibilitySettings", "Animation speed"), cat: "accessibility" },
+        motionIntensity: { title: qsTranslate("AccessibilitySettings", "Motion intensity"), cat: "accessibility" },
+        transitionStyle: { title: qsTranslate("ThemeSettings", "Page transitions"), cat: "theme" },
         readerMode: { title: qsTranslate("ReadingSettings", "Reading mode"), cat: "reading" },
-        textScale: { title: qsTranslate("InterfaceSettings", "Text size"), cat: "interface" }
+        textScale: { title: qsTranslate("AccessibilitySettings", "Text size"), cat: "accessibility" }
     })
     // key → the row that sets it.
     readonly property var byKey: {
@@ -49,6 +52,9 @@ Item {
         if (key === "theme") return ({ system: qsTr("System"), light: qsTr("Light"), dark: qsTr("Dark"), black: qsTr("Black"), custom: qsTr("Custom") })[value] || String(value)
         if (key === "accent") { const a = String(value).replace(/^retro-/, ""); return a.charAt(0).toUpperCase() + a.slice(1) }
         if (key === "textScale") return Math.round(Number(value) * 100) + "%"
+        if (key === "motionSpeed") return ({ relaxed: qsTr("Relaxed"), "default": qsTr("Default"), snappy: qsTr("Snappy") })[value] || String(value)
+        if (key === "motionIntensity") return ({ full: qsTr("Full"), subtle: qsTr("Subtle"), off: qsTr("Off") })[value] || String(value)
+        if (key === "transitionStyle") return ({ slide: qsTr("Slide"), fade: qsTr("Fade"), minimal: qsTr("Minimal"), scale: qsTr("Scale"), none: qsTr("None") })[value] || String(value)
         if (typeof value === "boolean") return value ? qsTr("On") : qsTr("Off")
         // Keys and passwords are never shown.
         if (/key|token|password|secret/i.test(key)) return qsTr("Changed")

@@ -76,6 +76,31 @@ SettingsPane {
     }
 
     SettingsGroup {
+        title: qsTr("Panel")
+        SettingRow {
+            iconName: "sliders-horizontal"
+            title: qsTr("Default panel filter")
+            description: qsTr("Filter selected when opening the notifications panel.")
+            Segmented {
+                options: [{ value: "all", label: qsTr("All") }, { value: "unread", label: qsTr("Unread") }, { value: "chapters", label: qsTr("Chapters") }]
+                value: App.settings.notifDefaultFilter || "all"
+                onPicked: (v) => App.setSetting("notifDefaultFilter", v)
+            }
+        }
+        SettingRow {
+            iconName: "bell"
+            title: qsTr("Open notifications")
+            description: qsTr("View recent chapter alerts, announcements and updates.")
+            ScButton {
+                text: qsTr("Open")
+                variant: "tonal"
+                compact: true
+                onClicked: Router.go("notifications")
+            }
+        }
+    }
+
+    SettingsGroup {
         title: qsTr("Diagnostics")
         SettingRow {
             iconName: "bell"

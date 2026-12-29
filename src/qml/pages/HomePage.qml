@@ -407,7 +407,7 @@ Item {
                                 focusPolicy: Qt.TabFocus
                                 Accessible.name: qsTr("Account")
                                 onClicked: Router.openSettings("account")
-                                scale: pressed ? 0.94 : 1
+                                scale: Motion.pulseScale(pressed)
                                 Behavior on scale { NumberAnimation { duration: Motion.fast; easing.type: Easing.OutQuad } }
                                 background: Rectangle {
                                     radius: Theme.pill(height)
@@ -428,6 +428,91 @@ Item {
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+                    // Optional compact daily-goal / streak glance chip when a goal is set.
+                    AbstractButton {
+                        id: goalGlance
+                        readonly property int goalMin: {
+                            const v = Number(App.settings.activityGoalMin)
+                            return isNaN(v) || v <= 0 ? 0 : Math.min(480, Math.round(v))
+                        }
+                        property var activityTask: null
+                        property int todayMin: 0
+                        property int streakDays: 0
+                        function refreshGoal() {
+                            if (goalMin <= 0) return
+                            activityTask = Activity.look("week", "")
+                        }
+                        onGoalMinChanged: if (goalMin > 0) refreshGoal()
+                        Component.onCompleted: if (goalMin > 0) refreshGoal()
+                        Connections {
+                            target: page
+                            function onVisibleChanged() { if (page.visible && goalGlance.goalMin > 0) goalGlance.refreshGoal() }
+                        }
+                        Connections {
+                            target: Activity
+                            function onChanged() { if (page.visible && goalGlance.goalMin > 0) goalGlance.refreshGoal() }
+                        }
+                        Connections {
+                            target: goalGlance.activityTask
+                            function onFinished(result) {
+                                if (!result) return
+                                goalGlance.streakDays = result.ever ? Number(result.ever.streak || 0) : 0
+                                let sec = 0
+                                if (result.days) {
+                                    const todayKey = Qt.formatDate(new Date(), "yyyy-MM-dd")
+                                    const arr = Array.from(result.days)
+                                    for (let i = 0; i < arr.length; i++) {
+                                        const d = arr[i]
+                                        if (d && d.key === todayKey) {
+                                            sec += d.comic ? Number(d.comic.seconds || 0) : 0
+                                            sec += d.novel ? Number(d.novel.seconds || 0) : 0
+                                            sec += d.anime ? Number(d.anime.seconds || 0) : 0
+                                            sec += d.music ? Number(d.music.seconds || 0) : 0
+                                            break
+                                        }
+                                    }
+                                }
+                                goalGlance.todayMin = Math.floor(sec / 60)
+                            }
+                        }
+                        visible: goalMin > 0
+                        x: Theme.gutter
+                        height: visible ? 28 : 0
+                        width: goalGlanceRow.implicitWidth + 20
+                        hoverEnabled: !Theme.touch
+                        Accessible.name: goalGlanceText.text
+                        onClicked: Router.go("activity")
+                        scale: Motion.pulseScale(pressed)
+                        Behavior on scale { NumberAnimation { duration: Motion.fast; easing.type: Easing.OutQuad } }
+                        background: Rectangle {
+                            radius: 14
+                            color: goalGlance.hovered ? Theme.surface3 : Theme.surface2
+                            border.width: 1
+                            border.color: goalGlance.todayMin >= goalGlance.goalMin ? Theme.alpha(Theme.success, 0.5) : Theme.border
+                        }
+                        contentItem: Row {
+                            id: goalGlanceRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            Icon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: goalGlance.todayMin >= goalGlance.goalMin ? "check" : "activity"
+                                size: 13
+                                color: goalGlance.todayMin >= goalGlance.goalMin ? Theme.success : Theme.accent
+                            }
+                            Text {
+                                id: goalGlanceText
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: goalGlance.streakDays > 0
+                                    ? qsTr("%1 / %2 min · %3d streak").arg(goalGlance.todayMin).arg(goalGlance.goalMin).arg(goalGlance.streakDays)
+                                    : qsTr("%1 / %2 min today").arg(goalGlance.todayMin).arg(goalGlance.goalMin)
+                                color: Theme.textMuted
+                                font.family: Theme.fontSans
+                                font.pixelSize: Theme.textXs
+                                font.weight: Font.Medium
                             }
                         }
                     }
