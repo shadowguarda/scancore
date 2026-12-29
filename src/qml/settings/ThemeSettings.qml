@@ -519,6 +519,90 @@ SettingsPane {
                 }
             }
         }
+        // High-contrast check: live WCAG swatch pair (body text on base & accent button).
+        Item {
+            width: parent.width
+            height: wcagRow.height + 16
+            Row {
+                id: wcagRow
+                x: 16
+                y: 2
+                width: parent.width - 32
+                spacing: 10
+                Repeater {
+                    model: [
+                        { label: qsTr("Body text"), fg: Theme.text, bg: Theme.base },
+                        { label: qsTr("Accent button"), fg: Theme.accentInk, bg: Theme.accent }
+                    ]
+                    Rectangle {
+                        id: wcagCard
+                        required property var modelData
+                        readonly property real ratio: pane.contrastRatio(modelData.fg, modelData.bg)
+                        readonly property string grade: ratio >= 7.0 ? "AAA" : ratio >= 4.5 ? "AA" : qsTr("Low")
+                        readonly property color statusColor: ratio >= 4.5 ? Theme.success : Theme.warning
+                        width: Math.floor((wcagRow.width - wcagRow.spacing) / 2)
+                        height: 48
+                        radius: Theme.radiusMd
+                        color: modelData.bg
+                        border.width: 1
+                        border.color: Theme.border
+                        Row {
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+                            spacing: 8
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Aa"
+                                color: wcagCard.modelData.fg
+                                font.family: Theme.fontDisplay
+                                font.pixelSize: Theme.textLg
+                                font.weight: Font.Bold
+                            }
+                            Column {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - 32 - wcagPill.width - 16
+                                Text {
+                                    width: parent.width
+                                    text: wcagCard.modelData.label
+                                    color: wcagCard.modelData.fg
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: Theme.textXs
+                                    font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    width: parent.width
+                                    text: wcagCard.ratio.toFixed(1) + ":1"
+                                    color: Theme.alpha(wcagCard.modelData.fg, 0.78)
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: Math.round(10 * Theme.textScale)
+                                }
+                            }
+                            Rectangle {
+                                id: wcagPill
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: wcagGrade.implicitWidth + 10
+                                height: 18
+                                radius: 9
+                                color: Theme.alpha(wcagCard.statusColor, 0.2)
+                                border.width: 1
+                                border.color: Theme.alpha(wcagCard.statusColor, 0.45)
+                                Text {
+                                    id: wcagGrade
+                                    anchors.centerIn: parent
+                                    text: wcagCard.grade
+                                    color: wcagCard.statusColor
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: Math.round(9 * Theme.textScale)
+                                    font.weight: Font.Bold
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // SCANCORE's icon: on a phone's home screen, on a computer's window

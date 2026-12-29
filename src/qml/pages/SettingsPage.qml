@@ -455,13 +455,37 @@ Item {
                     y: 22
                     width: rail.width - 36
                     spacing: 14
-                    Text {
-                        text: qsTr("Settings")
-                        color: Theme.text
-                        font.family: Theme.fontDisplay
-                        font.pixelSize: Theme.text2xl + 2
-                        font.weight: Font.DemiBold
-                        font.letterSpacing: -0.5
+                    Row {
+                        width: parent.width
+                        spacing: 8
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Settings")
+                            color: Theme.text
+                            font.family: Theme.fontDisplay
+                            font.pixelSize: Theme.text2xl + 2
+                            font.weight: Font.DemiBold
+                            font.letterSpacing: -0.5
+                        }
+                        Rectangle {
+                            visible: journal.log.length > 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.max(22, railBadgeText.implicitWidth + 12)
+                            height: 22
+                            radius: 11
+                            color: Theme.alpha(Theme.accent, 0.16)
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: qsTr("%1 recent changes").arg(journal.log.length)
+                            Text {
+                                id: railBadgeText
+                                anchors.centerIn: parent
+                                text: String(journal.log.length)
+                                color: Theme.accent
+                                font.family: Theme.fontSans
+                                font.pixelSize: Theme.textXs
+                                font.weight: Font.DemiBold
+                            }
+                        }
                     }
                     SearchField {
                         id: searchField
@@ -469,6 +493,7 @@ Item {
                         placeholderText: qsTr("Find any setting")
                         onTextChanged: wide.query = text
                         onSubmitted: if (results.results.length > 0) {
+                            results.saveRecent(wide.query)
                             const r = results.results[0]
                             wide.show(r.e.cat, r.e.group ? qsTranslate(r.e.groupCtx, r.e.group) : "")
                         }
@@ -564,12 +589,13 @@ Item {
 
                 Column {
                     id: found
-                    visible: wide.searching
+                    visible: wide.searching || (searchField.activeFocus && results.recentSearches.length > 0)
                     x: 8
                     y: 40
                     width: Math.min(flick.width - 16, 660)
                     spacing: 18
                     Text {
+                        visible: wide.searching
                         width: parent.width
                         text: results.count ? qsTr("%1 settings match “%2”").arg(results.count).arg(wide.query.trim()) : qsTr("Nothing matches “%1”").arg(wide.query.trim())
                         color: Theme.text
@@ -585,12 +611,14 @@ Item {
                         entries: index.entries
                         sections: page.searchSections
                         onOpened: (cat, group) => wide.show(cat, group ? qsTranslate(results.entries.find(e => e.cat === cat && e.group === group)?.groupCtx || "", group) : "")
+                        onSearchRequested: (text) => { searchField.text = text; searchField.forceActiveFocus() }
+                        onClearRequested: { searchField.text = ""; searchField.forceActiveFocus() }
                     }
                 }
 
                 Item {
                     id: browse
-                    visible: !wide.searching
+                    visible: !wide.searching && !(searchField.activeFocus && results.recentSearches.length > 0)
                     width: flick.width
                     height: pane.y + pane.height
 
@@ -724,13 +752,51 @@ Item {
                     border.width: Theme.glass ? 0 : 1
                     border.color: Theme.border
                     GlassCard { radius: logCard.radius; tint: 0.6 }
-                    Heading {
+                    Item {
                         id: logHead
-                        x: 18
-                        topPadding: 16
-                        bottomPadding: 6
-                        leftPadding: 0
-                        text: qsTr("Recently changed")
+                        x: 16
+                        width: parent.width - 32
+                        height: 44
+                        Row {
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 8
+                            Heading {
+                                topPadding: 0
+                                bottomPadding: 0
+                                leftPadding: 2
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: qsTr("Recently changed")
+                            }
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.max(20, logBadgeText.implicitWidth + 10)
+                                height: 20
+                                radius: 10
+                                color: Theme.alpha(Theme.accent, 0.16)
+                                Text {
+                                    id: logBadgeText
+                                    anchors.centerIn: parent
+                                    text: String(journal.log.length)
+                                    color: Theme.accent
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: Theme.textXs
+                                    font.weight: Font.DemiBold
+                                }
+                            }
+                        }
+                        ScButton {
+                            visible: journal.log.length > 1
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            compact: true
+                            variant: "ghost"
+                            text: qsTr("Undo all")
+                            onClicked: {
+                                journal.undoAll()
+                                Router.toast(qsTr("All session changes undone"), "info")
+                            }
+                        }
                     }
                     SmoothFlickable {
                         x: 16
@@ -773,12 +839,48 @@ Item {
                         title: qsTr("Settings")
                     }
 
+                    Row {
+                        visible: journal.log.length > 0 && !phone.searching
+                        width: parent.width
+                        bottomPadding: 10
+                        spacing: 8
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: phoneLogBadge.implicitWidth + 18
+                            height: 26
+                            radius: 13
+                            color: Theme.alpha(Theme.accent, 0.14)
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: qsTr("%1 recent changes").arg(journal.log.length)
+                            Text {
+                                id: phoneLogBadge
+                                anchors.centerIn: parent
+                                text: journal.log.length === 1 ? qsTr("1 recent change") : qsTr("%1 recent changes").arg(journal.log.length)
+                                color: Theme.accent
+                                font.family: Theme.fontSans
+                                font.pixelSize: Theme.textXs + 1
+                                font.weight: Font.DemiBold
+                            }
+                        }
+                        ScButton {
+                            anchors.verticalCenter: parent.verticalCenter
+                            compact: true
+                            variant: "ghost"
+                            text: qsTr("Undo all")
+                            onClicked: {
+                                journal.undoAll()
+                                Router.toast(qsTr("All session changes undone"), "info")
+                            }
+                        }
+                    }
+
                     SearchField {
                         id: field
                         width: parent.width
                         large: true
                         placeholderText: qsTr("Find any setting")
                         onTextChanged: phone.query = text
+                        onSubmitted: if (results.results.length > 0) results.saveRecent(phone.query)
                     }
 
                     // Ideas while the field is empty.
@@ -803,13 +905,14 @@ Item {
                         }
                     }
 
-                    // What search found.
+                    // What search found (or recent searches while focused and empty).
                     Column {
-                        visible: phone.searching
+                        visible: phone.searching || (field.activeFocus && results.recentSearches.length > 0)
                         width: parent.width
                         topPadding: 18
                         spacing: 10
                         Heading {
+                            visible: phone.searching
                             topPadding: 0
                             bottomPadding: 0
                             text: results.count === 1 ? qsTr("1 setting") : qsTr("%1 settings").arg(results.count)
@@ -825,6 +928,8 @@ Item {
                                 const e = results.entries.find(e => e.cat === cat && e.group === group)
                                 if (s) page.open(s, group && e ? qsTranslate(e.groupCtx, group) : "")
                             }
+                            onSearchRequested: (text) => { field.text = text; field.forceActiveFocus() }
+                            onClearRequested: { field.text = ""; field.forceActiveFocus() }
                         }
                     }
 

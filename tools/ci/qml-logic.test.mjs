@@ -188,7 +188,7 @@ function loadThemePresetsPanel(initialSettings = {}) {
     'parsePresets', 'writePresets', 'captureCurrent', 'savePreset',
     'renamePreset', 'duplicatePreset', 'updatePresetFromCurrent',
     'sanitizeName', 'sanitizeSettings', 'utf8Length', 'importPreset',
-    'summaryText'
+    'summaryText', 'filterPresets'
   ].map(name => extractFunction(src, name)).join('\n\n')
 
   const settings = { ...initialSettings }
@@ -1107,4 +1107,379 @@ test('HistoryPage.filterHistoryDays filters by media, title query, statusFilter,
   const none = filterHistoryDays(rows, 'novel', 'frieren', 'finished', labelFn)
   assert.equal(none.length, 0)
 })
+
+function loadLibraryPageHelpers() {
+  const src = readQml('src/qml/pages/LibraryPage.qml')
+  const fn = extractFunction(src, 'formatEntriesCsv')
+  const ctx = {}
+  vm.createContext(ctx)
+  vm.runInContext(fn, ctx)
+  return ctx
+}
+
+function loadLibraryCareHelpers() {
+  const src = readQml('src/qml/pages/LibraryCare.qml')
+  const fns = ['sourceLabel', 'formatHealthReport'].map(n => extractFunction(src, n)).join('\n\n')
+  const ctx = {
+    Novels: {
+      sources() { return [{ key: 'n_demo', label: 'Demo Novels' }] }
+    },
+    Comics: {
+      sourceLabel(k) { return k === 'c_demo' ? 'Demo Comics' : k }
+    },
+    Extensions: {
+      offering(k) { return k === 'ext:foo' ? { source: 'Foo Ext' } : {} }
+    },
+    qsTranslate: (_ctx, s) => s
+  }
+  vm.createContext(ctx)
+  vm.runInContext(fns, ctx)
+  return ctx
+}
+
+function loadExtensionsPageHelpers() {
+  const src = readQml('src/qml/pages/ExtensionsPage.qml')
+  const fn = extractFunction(src, 'formatInstalledList')
+  const ctx = {}
+  vm.createContext(ctx)
+  vm.runInContext(fn, ctx)
+  return ctx
+}
+
+function loadNovelReaderHelpers() {
+  const src = readQml('src/qml/pages/NovelReader.qml')
+  const fns = ['countChapterWords', 'estimateReadMinutes', 'formatSleepCountdown']
+    .map(n => extractFunction(src, n)).join('\n\n')
+  const ctx = {}
+  vm.createContext(ctx)
+  vm.runInContext(fns, ctx)
+  return ctx
+}
+
+function loadAnimeDetailsHelpers() {
+  const src = readQml('src/qml/pages/AnimeDetails.qml')
+  const fn = extractFunction(src, 'remainingRuntimeSeconds')
+  const ctx = {}
+  vm.createContext(ctx)
+  vm.runInContext(fn, ctx)
+  return ctx
+}
+
+function loadSettingsSearchHelpers() {
+  const src = readQml('src/qml/settings/SettingsSearch.qml')
+  const fn = extractFunction(src, 'addRecentSearch')
+  const ctx = {}
+  vm.createContext(ctx)
+  vm.runInContext(fn, ctx)
+  return ctx
+}
+
+function loadKeyboardSettingsHelpers({ profile = '', profileFor = () => '', labels = () => [] } = {}) {
+  const src = readQml('src/qml/settings/KeyboardSettings.qml')
+  const fn = extractFunction(src, 'formatCheatSheet')
+  const ctx = {
+    qsTr: (s) => s,
+    pane: { profile, profileFor },
+    Keymap: { labels }
+  }
+  vm.createContext(ctx)
+  vm.runInContext(fn, ctx)
+  return ctx
+}
+
+function loadPlaylistPageHelpers() {
+  const src = readQml('src/qml/pages/PlaylistPage.qml')
+  const fn = extractFunction(src, 'formatTracklist')
+  const ctx = {
+    qsTr: (s) => s,
+    MusicQueue: {
+      lengthText(sec) {
+        const s = Math.max(0, Math.floor(sec))
+        const m = Math.floor(s / 60)
+        const r = s % 60
+        return `${m}:${r < 10 ? '0' : ''}${r}`
+      }
+    }
+  }
+  vm.createContext(ctx)
+  vm.runInContext(fn, ctx)
+  return ctx
+}
+
+test('HistoryPage.filterHistoryDays enforces rangeFilter (today, 7d, 30d, all) against nowSec', () => {
+  const { filterHistoryDays } = loadHistoryPageHelpers()
+  const refDate = new Date(2026, 11, 29, 15, 0, 0) // local time Dec 29 2026 15:00
+  const nowSec = Math.floor(refDate.getTime() / 1000)
+  const startOfToday = new Date(refDate.getTime())
+  startOfToday.setHours(0, 0, 0, 0)
+  const todayStartSec = Math.floor(startOfToday.getTime() / 1000)
+
+  const rows = [
+    { id: 'now', media: 'comic', title: 'Now', progressAt: nowSec - 60 },
+    { id: 'today_edge', media: 'comic', title: 'Today Edge', progressAt: todayStartSec },
+    { id: 'yesterday', media: 'comic', title: 'Yesterday', progressAt: todayStartSec - 1 },
+    { id: 'd7_in', media: 'novel', title: '7d In', progressAt: nowSec - 7 * 86400 },
+    { id: 'd7_out', media: 'novel', title: '7d Out', progressAt: nowSec - 7 * 86400 - 1 },
+    { id: 'd30_in', media: 'anime', title: '30d In', progressAt: nowSec - 30 * 86400 },
+    { id: 'd30_out', media: 'anime', title: '30d Out', progressAt: nowSec - 30 * 86400 - 1 },
+    { id: 'zero', media: 'anime', title: 'No Timestamp', progressAt: 0 }
+  ]
+  const labelFn = () => 'Group'
+  const idsOf = (days) => days.length ? Array.from(days[0].items, x => x.id) : []
+
+  assert.deepEqual(idsOf(filterHistoryDays(rows, '', '', 'all', labelFn, 'today', nowSec)), ['now', 'today_edge'])
+  assert.deepEqual(idsOf(filterHistoryDays(rows, '', '', 'all', labelFn, '7d', nowSec)), ['now', 'today_edge', 'yesterday', 'd7_in'])
+  assert.deepEqual(idsOf(filterHistoryDays(rows, '', '', 'all', labelFn, '30d', nowSec)), ['now', 'today_edge', 'yesterday', 'd7_in', 'd7_out', 'd30_in'])
+  assert.deepEqual(idsOf(filterHistoryDays(rows, '', '', 'all', labelFn, 'all', nowSec)), [
+    'now', 'today_edge', 'yesterday', 'd7_in', 'd7_out', 'd30_in', 'd30_out', 'zero'
+  ])
+  // Unknown rangeFilter behaves as 'all' (cutoff 0)
+  assert.equal(idsOf(filterHistoryDays(rows, '', '', 'all', labelFn, 'bogus', nowSec)).length, 8)
+})
+
+test('LibraryPage.formatEntriesCsv handles empty/null, defaults, and RFC 4180 escaping', () => {
+  const { formatEntriesCsv } = loadLibraryPageHelpers()
+  const header = 'Title,Media,Category,Source,Unread,Favourite'
+  assert.equal(formatEntriesCsv(null), header)
+  assert.equal(formatEntriesCsv([]), header)
+
+  const csv = formatEntriesCsv([
+    { title: 'Simple', media: 'comic', source: 'mangadex', unread: 3, favourite: true },
+    { title: 'Comma, "Quote"\r\nLine2', media: 'novel', category: 'completed', sourceLabel: 'My, Source', unread: 0, favourite: false }
+  ])
+  assert.equal(csv, [
+    header,
+    'Simple,comic,reading,mangadex,3,yes',
+    '"Comma, ""Quote""\r\nLine2",novel,completed,"My, Source",0,no'
+  ].join('\n'))
+})
+
+test('LibraryCare.formatHealthReport handles empty/null, source labels, and 15-item truncation', () => {
+  const { formatHealthReport } = loadLibraryCareHelpers()
+
+  const empty = formatHealthReport(null, null)
+  assert.match(empty, /^SCANCORE Library Health Report\n/)
+  assert.match(empty, /Sync conflicts: 0/)
+  assert.match(empty, /Offline gaps: 0/)
+  assert.match(empty, /Dead sources: 0/)
+  assert.match(empty, /Not answering: 0/)
+  assert.match(empty, /Stopped updating: 0/)
+  assert.match(empty, /Duplicate groups: 0/)
+  assert.doesNotMatch(empty, /\nDead sources:\n/)
+  assert.doesNotMatch(empty, /Not answering \(sample\):/)
+
+  const sources = Array.from({ length: 18 }, (_, i) => ({
+    media: i === 0 ? 'novel' : (i === 1 ? 'comic' : 'comic'),
+    source: i === 0 ? 'n_demo' : (i === 1 ? 'c_demo' : (i === 2 ? 'ext:foo' : `unknown:s${i}`)),
+    count: i + 1,
+    days: i + 10
+  }))
+  const failing = Array.from({ length: 20 }, (_, i) => ({
+    media: 'comic',
+    source: 'c_demo',
+    title: i === 0 ? '' : `Fail ${i}`,
+    days: i + 1
+  }))
+  const rep = {
+    gaps: [{}, {}],
+    sources,
+    failing,
+    stalled: [{}],
+    duplicates: [{}, {}, {}]
+  }
+  const text = formatHealthReport([{}, {}, {}, {}], rep)
+  assert.match(text, /Sync conflicts: 4/)
+  assert.match(text, /Offline gaps: 2/)
+  assert.match(text, /Dead sources: 18/)
+  assert.match(text, /Not answering: 20/)
+  assert.match(text, /Stopped updating: 1/)
+  assert.match(text, /Duplicate groups: 3/)
+  assert.match(text, /- Demo Novels \(1 series, 10 days\)/)
+  assert.match(text, /- Demo Comics \(2 series, 11 days\)/)
+  assert.match(text, /- Foo Ext \(3 series, 12 days\)/)
+  assert.match(text, /- Unknown extension \(4 series, 13 days\)/)
+  // Truncated to 15 items per section
+  assert.doesNotMatch(text, /16 series, 25 days/)
+  assert.match(text, /- Fail 14 \(Demo Comics, 15 days\)/)
+  assert.doesNotMatch(text, /- Fail 15 \(/)
+})
+
+test('ExtensionsPage.formatInstalledList handles empty/null, fallbacks, singular/plural sources', () => {
+  const { formatInstalledList } = loadExtensionsPageHelpers()
+  assert.equal(formatInstalledList(null), '')
+  assert.equal(formatInstalledList([]), '')
+
+  const text = formatInstalledList([
+    { name: 'Alpha', pkg: 'org.alpha', version: '1.2', kind: 'comic', sources: ['a'] },
+    { pkg: 'org.beta', sources: ['a', 'b', 'c'] },
+    { name: 'Gamma', version: '2.0', sourceCount: 1 },
+    { name: 'Delta', sourceCount: 0 }
+  ])
+  assert.equal(text, [
+    'Alpha (v1.2) [comic] — 1 source',
+    'org.beta — 3 sources',
+    'Gamma (v2.0) — 1 source',
+    'Delta'
+  ].join('\n'))
+})
+
+test('NovelReader helpers count words (Latin + CJK), estimate minutes, and format sleep countdown', () => {
+  const { countChapterWords, estimateReadMinutes, formatSleepCountdown } = loadNovelReaderHelpers()
+
+  // countChapterWords
+  assert.equal(countChapterWords(null), 0)
+  assert.equal(countChapterWords([]), 0)
+  assert.equal(countChapterWords([null, { text: '' }]), 0)
+  const latinWords = countChapterWords([{ text: 'a'.repeat(60) }])
+  assert.equal(latinWords, 10)
+  const cjkWords = countChapterWords([{ text: '漢'.repeat(17) }])
+  assert.equal(cjkWords, 10)
+  // Sampling stops updating share after seen > 6000
+  const sampled = countChapterWords([{ text: 'a'.repeat(6001) }, { text: '漢'.repeat(600) }])
+  assert.equal(sampled, Math.round(6601 / 6))
+
+  // estimateReadMinutes
+  assert.equal(estimateReadMinutes(0, 0, 230), 0)
+  assert.equal(estimateReadMinutes(-50, 0, 230), 0)
+  assert.equal(estimateReadMinutes(1000, 1, 230), 0)
+  assert.equal(estimateReadMinutes(1000, 1.5, 230), 0)
+  assert.equal(estimateReadMinutes(230, 0, 0), 1)
+  assert.equal(estimateReadMinutes(460, -0.5, 230), 2)
+  assert.equal(estimateReadMinutes(120, 0.5, 10), 1) // wpm clamped to 60
+
+  // formatSleepCountdown
+  assert.equal(formatSleepCountdown(1000, 1000), '0:00')
+  assert.equal(formatSleepCountdown(500, 1000), '0:00')
+  assert.equal(formatSleepCountdown(1001, 1000), '0:01') // ceil
+  assert.equal(formatSleepCountdown(65000, 0), '1:05')
+  assert.equal(formatSleepCountdown(3605000, 0), '1:00:05')
+  assert.equal(formatSleepCountdown(7384000, 0), '2:03:04')
+})
+
+test('AnimeDetails.remainingRuntimeSeconds computes remaining time with precedence and edge cases', () => {
+  const { remainingRuntimeSeconds } = loadAnimeDetailsHelpers()
+  assert.equal(remainingRuntimeSeconds(null, {}, 24, 0), 0)
+  assert.equal(remainingRuntimeSeconds([], {}, 24, 0), 0)
+
+  const eps = [
+    { key: 'e1' },
+    { key: 'e2' },
+    { key: 'e3' },
+    null
+  ]
+  const progress = { e1: { completed: true }, e2: { completed: false } }
+  // 3 episodes left (e2, e3, null) * 24 min = 4320 sec
+  assert.equal(remainingRuntimeSeconds(eps, progress, 24, 0), 3 * 24 * 60)
+  // perUnitSeconds takes precedence over defaultMinutes
+  assert.equal(remainingRuntimeSeconds(eps, progress, 24, 1500.4), Math.round(3 * 1500.4))
+  // null progressMap counts all
+  assert.equal(remainingRuntimeSeconds([{ key: 'e1' }, { key: 'e2' }], null, 20, 0), 2400)
+  // all completed -> 0
+  assert.equal(remainingRuntimeSeconds([{ key: 'e1' }], { e1: { completed: true } }, 24, 1440), 0)
+  // no duration -> 0
+  assert.equal(remainingRuntimeSeconds([{ key: 'e1' }], {}, 0, 0), 0)
+})
+
+test('SettingsSearch.addRecentSearch trims, dedupes case-insensitively, drops blanks/non-strings, and caps at 5', () => {
+  const { addRecentSearch } = loadSettingsSearchHelpers()
+  assert.deepEqual(Array.from(addRecentSearch(['a', 'b', 'c', 'd', 'e', 'f'], '   ')), ['a', 'b', 'c', 'd', 'e'])
+  assert.deepEqual(Array.from(addRecentSearch(null, 'Theme')), ['Theme'])
+  assert.deepEqual(
+    Array.from(addRecentSearch(['dark', 42, '', '  ', 'font', 'motion', 'backup'], '  DARK  ')),
+    ['DARK', 'font', 'motion', 'backup']
+  )
+  assert.deepEqual(
+    Array.from(addRecentSearch(['1', '2', '3', '4', '5'], 'new')),
+    ['new', '1', '2', '3', '4']
+  )
+})
+
+test('KeyboardSettings.formatCheatSheet handles profiles, empty scopes, unbound actions, and multiple keys', () => {
+  const { formatCheatSheet } = loadKeyboardSettingsHelpers({
+    profile: 'vim',
+    profileFor: (id) => id === 'next' ? 'reader' : 'global',
+    labels: (id, prof) => {
+      if (id === 'next' && prof === 'reader') return ['j', 'Down']
+      if (id === 'open') return ['Ctrl+O']
+      return []
+    }
+  })
+
+  const empty = formatCheatSheet([], [])
+  assert.equal(empty, 'SCANCORE Keyboard Shortcuts (vim)')
+
+  const sheet = formatCheatSheet(
+    [
+      { id: 'open', scope: 'nav', label: 'Open' },
+      { id: 'next', scope: 'reader', label: 'Next page' },
+      { id: 'quit', scope: 'nav', label: 'Quit' }
+    ],
+    [
+      { scope: 'nav', title: 'Navigation' },
+      { scope: 'empty', title: 'Empty Scope' },
+      { scope: 'reader', title: 'Reader' }
+    ]
+  )
+  assert.equal(sheet, [
+    'SCANCORE Keyboard Shortcuts (vim)',
+    '',
+    '## Navigation',
+    '- Open: Ctrl+O',
+    '- Quit: Unbound',
+    '',
+    '## Reader',
+    '- Next page: j / Down'
+  ].join('\n'))
+
+  const noProfile = loadKeyboardSettingsHelpers().formatCheatSheet([], [])
+  assert.equal(noProfile, 'SCANCORE Keyboard Shortcuts')
+})
+
+test('PlaylistPage.formatTracklist handles empty/null, title header, artist formats, and duration fallbacks', () => {
+  const { formatTracklist } = loadPlaylistPageHelpers()
+  assert.equal(formatTracklist(null), '')
+  assert.equal(formatTracklist({ title: 'Empty', songs: [] }), '')
+
+  const text = formatTracklist({
+    title: 'Night Drive',
+    songs: [
+      { title: 'One', artists: ['A', 'B'], seconds: 125 },
+      { title: 'Two', artist: 'Solo', duration: 60 },
+      { title: '', artists: '' },
+      null
+    ]
+  })
+  assert.equal(text, [
+    'Night Drive',
+    '1. One — A, B (2:05)',
+    '2. Two — Solo (1:00)',
+    '3. Untitled',
+    '4. Untitled'
+  ].join('\n'))
+
+  // Without playlist title
+  assert.equal(formatTracklist({ songs: [{ title: 'Only' }] }), '1. Only')
+})
+
+test('ThemePresetsPanel.filterPresets matches name and summaryText case-insensitively and handles edge cases', () => {
+  const { ctx } = loadThemePresetsPanel()
+  assert.deepEqual(Array.from(ctx.filterPresets(null, 'dark')), [])
+
+  const list = [
+    { id: '1', name: 'Midnight Glass', settings: { theme: 'dark', visualStyle: 'yugen' } },
+    null,
+    { id: '2', name: 'Paper Day', settings: { theme: 'light', transitionStyle: 'scale' } },
+    { id: '3', name: 'Retro Glow', settings: { theme: 'dark', motionIntensity: 'subtle' } }
+  ]
+  assert.equal(ctx.filterPresets(list, ''), list)
+  assert.equal(ctx.filterPresets(list, '   '), list)
+  assert.equal(ctx.filterPresets(list, 123), list)
+
+  assert.deepEqual(Array.from(ctx.filterPresets(list, 'glass'), p => p.id), ['1'])
+  assert.deepEqual(Array.from(ctx.filterPresets(list, 'YUGEN'), p => p.id), ['1'])
+  assert.deepEqual(Array.from(ctx.filterPresets(list, '  SCALE '), p => p.id), ['2'])
+  assert.deepEqual(Array.from(ctx.filterPresets(list, 'dark'), p => p.id), ['1', '3'])
+  assert.deepEqual(Array.from(ctx.filterPresets(list, 'nonexistent')), [])
+})
+
 

@@ -141,4 +141,30 @@ Item {
         // Nothing changed (already as it was): nothing to swallow.
         Qt.callLater(() => { restoring = false })
     }
+
+    function undoAll() {
+        if (log.length === 0) return
+        // Apply oldest-first so each setting returns to its earliest value from this session.
+        const oldestFirst = log.slice().reverse()
+        const target = {}
+        for (const entry of oldestFirst) {
+            for (const k in entry.before) {
+                if (!(k in target)) target[k] = entry.before[k]
+            }
+        }
+        restoring = true
+        for (const k in target) {
+            let restoreVal = target[k]
+            if (restoreVal === undefined) {
+                const meta = byKey[k]
+                if (meta && meta.toggle && meta.toggle.def !== undefined) restoreVal = meta.toggle.def
+                else if (meta && meta.seg && meta.seg.def !== undefined) restoreVal = meta.seg.def
+                else continue
+            }
+            App.setSetting(k, restoreVal)
+            if (k === "incognito" && restoreVal === true) Presence.clear()
+        }
+        log = []
+        Qt.callLater(() => { restoring = false })
+    }
 }

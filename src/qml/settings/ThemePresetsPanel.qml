@@ -7,12 +7,15 @@ import Scancore
 // capped at 32 entries, intentionally excluded from cross-device sync).
 SettingsGroup {
     id: panel
-    title: qsTr("Saved presets")
+    title: panel.filterText.trim().length > 0
+        ? qsTr("Saved presets · %1 / %2").arg(panel.filteredPresets.length).arg(panel.presets.length)
+        : qsTr("Saved presets · %1 / %2").arg(panel.presets.length).arg(panel.maxPresets)
 
     readonly property int maxPresets: 32
     readonly property int maxPayloadBytes: 65536
     property var pendingDelete: null
     property var pendingRename: null
+    property string filterText: ""
     readonly property var presetKeys: ["theme", "accent", "customAccent", "visualStyle", "materialYou",
                                        "glassBlur", "glassTint", "glassOpacity", "glassRim",
                                        "transitionStyle", "roundness", "pageSpacing",
@@ -30,6 +33,22 @@ SettingsGroup {
     })
 
     readonly property var presets: parsePresets(App.settings.localPresets)
+    readonly property var filteredPresets: filterPresets(panel.presets, panel.filterText)
+
+    function filterPresets(list, query) {
+        if (!Array.isArray(list)) return []
+        const q = typeof query === "string" ? query.trim().toLowerCase() : ""
+        if (q.length === 0) return list
+        const out = []
+        for (let i = 0; i < list.length; i++) {
+            const p = list[i]
+            if (!p) continue
+            const name = typeof p.name === "string" ? p.name.toLowerCase() : ""
+            const summary = summaryText(p).toLowerCase()
+            if (name.indexOf(q) >= 0 || summary.indexOf(q) >= 0) out.push(p)
+        }
+        return out
+    }
 
     function parsePresets(raw) {
         if (typeof raw !== "string" || raw.length === 0) return []
@@ -361,8 +380,36 @@ SettingsGroup {
         }
     }
 
+    SettingRow {
+        visible: panel.presets.length > 0
+        iconName: "search"
+        title: qsTr("Filter presets")
+        description: qsTr("%1 of %2 shown").arg(panel.filteredPresets.length).arg(panel.presets.length)
+        wide: Theme.compact
+        Flow {
+            width: Theme.compact ? parent.controlLimit : implicitWidth
+            spacing: 6
+            InlineField {
+                id: filterField
+                width: Theme.compact ? Math.max(120, parent.width - 76) : 180
+                height: 34
+                placeholderText: qsTr("Search name or style…")
+                Accessible.name: qsTr("Filter saved presets")
+                text: panel.filterText
+                onTextChanged: panel.filterText = text
+            }
+            ScButton {
+                visible: panel.filterText.length > 0
+                text: qsTr("Clear")
+                compact: true
+                variant: "ghost"
+                onClicked: panel.filterText = ""
+            }
+        }
+    }
+
     Repeater {
-        model: panel.presets
+        model: panel.filteredPresets
         SettingRow {
             id: presetRow
             required property var modelData
@@ -547,6 +594,18 @@ SettingsGroup {
         width: parent.width - 32
         wrapMode: Text.Wrap
         text: qsTr("No saved presets yet. Name your current look above to keep it handy.")
+        color: Theme.textFaint
+        font.family: Theme.fontSans
+        font.pixelSize: Theme.textSm
+    }
+    Text {
+        visible: panel.presets.length > 0 && panel.filteredPresets.length === 0
+        x: 16
+        topPadding: 10
+        bottomPadding: 10
+        width: parent.width - 32
+        wrapMode: Text.Wrap
+        text: qsTr("No presets match “%1”.").arg(panel.filterText.trim())
         color: Theme.textFaint
         font.family: Theme.fontSans
         font.pixelSize: Theme.textSm

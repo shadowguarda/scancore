@@ -22,6 +22,23 @@ SettingsPane {
         Keymap.set(id, [sequence], profileFor(id))
     }
 
+    function formatCheatSheet(actions, scopes) {
+        const lines = [qsTr("SCANCORE Keyboard Shortcuts") + (pane.profile ? " (" + pane.profile + ")" : "")]
+        const scopeList = Array.isArray(scopes) ? scopes : []
+        const actionList = Array.isArray(actions) ? actions : []
+        for (const s of scopeList) {
+            const items = actionList.filter(a => a.scope === s.scope)
+            if (!items.length) continue
+            lines.push("")
+            lines.push("## " + s.title)
+            for (const a of items) {
+                const keys = Keymap.labels(a.id, pane.profileFor(a.id))
+                lines.push("- " + a.label + ": " + (keys.length ? keys.join(" / ") : qsTr("Unbound")))
+            }
+        }
+        return lines.join("\n")
+    }
+
     SettingsGroup {
         title: qsTr("Shortcuts")
         note: qsTr("Click one, press new keys")
@@ -32,6 +49,15 @@ SettingsPane {
             Row {
                 spacing: 8
                 ScButton { text: qsTr("Show"); onClicked: Router.shell.openShortcuts() }
+                ScButton {
+                    text: qsTr("Copy")
+                    iconName: "copy"
+                    variant: "ghost"
+                    onClicked: {
+                        App.copy(pane.formatCheatSheet(Keymap.actions, Keymap.scopes))
+                        Router.toast(qsTr("Shortcuts cheat-sheet copied"), "success")
+                    }
+                }
                 ScButton {
                     text: qsTr("Reset all")
                     variant: "ghost"

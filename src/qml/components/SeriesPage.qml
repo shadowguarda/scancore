@@ -568,6 +568,9 @@ Item {
                                                            { series: series, chapters: order.chapters, index: order.index }) } }, null)
         if (!local && !onlineOnly) {
             items.push(null)
+            if (dl && dl.status === "queued" && dl.id > 0)
+                items.push({ text: qsTr("Download next"), icon: "arrow-up",
+                             run: () => { Downloads.downloadNext(dl.id); Router.toast(qsTr("Moved to front of queue")) } })
             items.push(dl && dl.status === "done"
                 ? { text: qsTr("Remove download"), icon: "trash", danger: true, run: () => removal.get().ask(page.seriesId, [unit]) }
                 : { text: qsTr("Download"), icon: "download", run: () => download([unit]) })
@@ -804,6 +807,7 @@ Item {
                     series: page.shown
                     referer: page.coverReferer
                     facts: [page.series.year ? String(page.series.year) : "", Router.word(page.shown.status), page.rated,
+                            page.timeRead ? qsTr("%1 read").arg(page.timeRead) : "",
                             page.task && page.task.ok && page.task.result.offline ? qsTr("Offline copy") : ""]
                     saved: page.saved
                     library: ({ id: page.seriesId, media: page.media })

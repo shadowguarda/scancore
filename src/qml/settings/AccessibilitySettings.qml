@@ -109,6 +109,86 @@ SettingsPane {
                 onPicked: (v) => App.setSetting("motionIntensity", v)
             }
         }
+        // Live motion preview card (#45).
+        Item {
+            id: motionPreview
+            property bool toggled: false
+            width: parent.width
+            height: motionCard.height + 16
+            Rectangle {
+                id: motionCard
+                x: 16
+                y: 4
+                width: parent.width - 32
+                height: motionCol.implicitHeight + 24
+                radius: Theme.radiusMd
+                color: Theme.surface2
+                border.width: 1
+                border.color: Theme.border
+                Column {
+                    id: motionCol
+                    x: 14
+                    y: 12
+                    width: parent.width - 28
+                    spacing: 10
+                    Row {
+                        width: parent.width
+                        spacing: 8
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Live motion preview")
+                            color: Theme.text
+                            font.family: Theme.fontSans
+                            font.pixelSize: Theme.textSm
+                            font.weight: Font.DemiBold
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("%1 ms · %2").arg(Motion.ms(240)).arg(Motion.motionIntensity)
+                            color: Theme.textMuted
+                            font.family: Theme.fontMono
+                            font.pixelSize: Theme.textXs
+                        }
+                    }
+                    Row {
+                        width: parent.width
+                        spacing: 12
+                        Rectangle {
+                            id: track
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.max(96, parent.width - previewBtn.width - 12)
+                            height: 28
+                            radius: 14
+                            color: Theme.surface3
+                            Rectangle {
+                                y: 4
+                                x: motionPreview.toggled ? Math.max(4, track.width - width - 4) : 4
+                                width: 44
+                                height: 20
+                                radius: 10
+                                color: Theme.accent
+                                Behavior on x {
+                                    NumberAnimation {
+                                        duration: Motion.ms(320)
+                                        easing.type: Easing.OutCubic
+                                    }
+                                }
+                            }
+                        }
+                        ScButton {
+                            id: previewBtn
+                            anchors.verticalCenter: parent.verticalCenter
+                            compact: true
+                            variant: "tonal"
+                            text: qsTr("Test motion")
+                            scale: Motion.pulseScale(pressed)
+                            Behavior on scale { NumberAnimation { duration: Motion.ms(120) } }
+                            onClicked: motionPreview.toggled = !motionPreview.toggled
+                        }
+                    }
+                }
+            }
+        }
         SettingRow {
             iconName: "book-open"
             title: qsTr("E-ink screen")

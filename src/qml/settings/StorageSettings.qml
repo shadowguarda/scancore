@@ -155,6 +155,86 @@ SettingsPane {
             }
         }
         SettingRow {
+            iconName: "music"
+            title: qsTr("Offline music")
+            description: {
+                App.dependOn(KeptSongs.revision)
+                return KeptSongs.bytes > 0
+                    ? App.formatBytes(KeptSongs.bytes) + qsTr(" kept for offline playback")
+                    : qsTr("No offline songs stored")
+            }
+            ScButton {
+                visible: {
+                    App.dependOn(KeptSongs.revision)
+                    return KeptSongs.bytes > 0
+                }
+                text: qsTr("Clear")
+                variant: "ghost"
+                onClicked: confirmDropSongs.open()
+            }
+        }
+        SettingRow {
+            iconName: "info"
+            title: qsTr("Media capabilities")
+            wide: Theme.compact
+            Flow {
+                width: Theme.compact ? parent.controlLimit : implicitWidth
+                spacing: 6
+                readonly property bool hasFfmpeg: Downloads.hasFfmpeg()
+                readonly property bool canPreload: Downloads.canPreload()
+                readonly property int linked: {
+                    App.dependOn(Downloads.revision)
+                    return Downloads.linkedCount()
+                }
+                Rectangle {
+                    width: ffmpegLabel.implicitWidth + 16
+                    height: 24
+                    radius: 12
+                    color: Theme.alpha(parent.hasFfmpeg ? Theme.success : Theme.warning, 0.16)
+                    Text {
+                        id: ffmpegLabel
+                        anchors.centerIn: parent
+                        text: parent.parent.hasFfmpeg ? qsTr("FFmpeg ready") : qsTr("FFmpeg missing")
+                        color: parent.parent.hasFfmpeg ? Theme.success : Theme.warning
+                        font.family: Theme.fontSans
+                        font.pixelSize: Theme.textXs
+                        font.weight: Font.DemiBold
+                    }
+                }
+                Rectangle {
+                    width: preloadLabel.implicitWidth + 16
+                    height: 24
+                    radius: 12
+                    color: Theme.alpha(parent.canPreload ? Theme.accent : Theme.textMuted, 0.14)
+                    Text {
+                        id: preloadLabel
+                        anchors.centerIn: parent
+                        text: parent.parent.canPreload ? qsTr("Preload ready") : qsTr("Preload paused")
+                        color: parent.parent.canPreload ? Theme.accent : Theme.textMuted
+                        font.family: Theme.fontSans
+                        font.pixelSize: Theme.textXs
+                        font.weight: Font.DemiBold
+                    }
+                }
+                Rectangle {
+                    visible: parent.linked > 0
+                    width: linkedLabel.implicitWidth + 16
+                    height: 24
+                    radius: 12
+                    color: Theme.alpha(Theme.accent, 0.14)
+                    Text {
+                        id: linkedLabel
+                        anchors.centerIn: parent
+                        text: parent.parent.linked === 1 ? qsTr("1 linked download") : qsTr("%1 linked downloads").arg(parent.parent.linked)
+                        color: Theme.accent
+                        font.family: Theme.fontSans
+                        font.pixelSize: Theme.textXs
+                        font.weight: Font.DemiBold
+                    }
+                }
+            }
+        }
+        SettingRow {
             visible: !App.mobile
             iconName: "hard-drive"
             title: qsTr("App data")
@@ -163,6 +243,17 @@ SettingsPane {
         }
     }
     Timer { id: refreshCache; interval: 800; onTriggered: pane.cacheTask = App.cacheSize() }
+    ConfirmDialog {
+        id: confirmDropSongs
+        heading: qsTr("Remove offline music?")
+        message: qsTr("All songs kept for offline playback will be deleted from this device. Your library and playlists stay intact.")
+        confirmText: qsTr("Remove all")
+        destructive: true
+        onConfirmed: {
+            KeptSongs.dropAll()
+            Router.toast(qsTr("Offline music cleared"), "success")
+        }
+    }
 
     property var recoveryTask: null
     property var copies: App.recoveryFiles()

@@ -7,7 +7,23 @@ SettingsPane {
     iconName: "settings"
 
     property bool measuringFrames: false
+    property bool benchmarkRunning: false
+    property int benchmarkRemaining: 0
     property string frameStatsText: ""
+    Timer {
+        id: benchmarkTimer
+        interval: 1000
+        repeat: true
+        onTriggered: {
+            pane.benchmarkRemaining = Math.max(0, pane.benchmarkRemaining - 1)
+            if (pane.benchmarkRemaining <= 0) {
+                stop()
+                pane.benchmarkRunning = false
+                pane.frameStatsText = pane.formatFrameStats(App.stopFrameTimes())
+                Router.toast(qsTr("5-second benchmark complete"), "success")
+            }
+        }
+    }
     function formatFrameStats(data) {
         const intervals = data && data.intervals ? data.intervals : []
         const renders = data && data.renders ? data.renders : []
@@ -181,6 +197,7 @@ SettingsPane {
             ScButton {
                 text: pane.measuringFrames ? qsTr("Stop") : qsTr("Start")
                 variant: pane.measuringFrames ? "primary" : "ghost"
+                enabled: !pane.benchmarkRunning || pane.measuringFrames
                 onClicked: {
                     if (!pane.measuringFrames) {
                         pane.frameStatsText = ""
@@ -204,6 +221,71 @@ SettingsPane {
                 onClicked: {
                     App.copy(App.sanitizeDiagnostics(App.diagnostics()))
                     Router.toast(qsTr("Diagnostics copied"), "success")
+                }
+            }
+        }
+        SettingRow {
+            iconName: "timer"
+            title: qsTr("5-second frame benchmark")
+            description: pane.benchmarkRunning
+                ? qsTr("Benchmarking… %1 s left. Scroll or switch tabs.").arg(pane.benchmarkRemaining)
+                : qsTr("Captures 5 seconds of frame intervals automatically.")
+            ScButton {
+                text: pane.benchmarkRunning ? qsTr("%1 s…").arg(pane.benchmarkRemaining) : qsTr("Run 5s test")
+                variant: pane.benchmarkRunning ? "primary" : "tonal"
+                compact: true
+                enabled: !pane.measuringFrames || pane.benchmarkRunning
+                onClicked: {
+                    if (pane.benchmarkRunning) {
+                        benchmarkTimer.stop()
+                        pane.benchmarkRunning = false
+                        pane.benchmarkRemaining = 0
+                        pane.frameStatsText = pane.formatFrameStats(App.stopFrameTimes())
+                        return
+                    }
+                    pane.frameStatsText = ""
+                    pane.benchmarkRemaining = 5
+                    pane.benchmarkRunning = true
+                    App.startFrameTimes()
+                    benchmarkTimer.start()
+                    Router.toast(qsTr("5-second benchmark started"))
+                }
+            }
+        }
+        // Live offline / battery status chips (#53).
+        Item {
+            width: parent.width
+            height: statusChips.implicitHeight + 16
+            Flow {
+                id: statusChips
+                x: 16
+                y: 6
+                width: parent.width - 32
+                spacing: 8
+                readonly property bool isOffline: App.offline()
+                Rectangle {
+                    width: netLabel.implicitWidth + 16
+                    height: 24
+                    radius: 12
+                    color: Theme.alpha(parent.isOffline ? Theme.warning : Theme.success, 0.16)
+                    Text {
+                        id: netLabel
+                        anchors.centerIn: parent
+                        text: parent.parent.isOffline ? qsTr("Offline") : qsTr("Online")
+                        color: parent.parent.isOffline ? Theme.warning : Theme.success
+                        font.family: Theme.fontSans
+                        font.pixelSize: Theme.textXs
+                        font.weight: Font.DemiBold
+                    }
+                }
+                Chip {
+                    visible: App.platform === "android"
+                    height: 24
+                    iconName: App.batteryRestricted ? "battery-warning" : "check"
+                    text: App.batteryRestricted ? qsTr("Battery restricted — tap to allow") : qsTr("Battery unrestricted")
+                    onClicked: {
+                        if (App.batteryRestricted) App.askBatteryUnrestricted()
+                    }
                 }
             }
         }
