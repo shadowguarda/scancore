@@ -111,6 +111,7 @@ QtObject {
     function set(some) { change(id, { prefs: Object.assign({}, prefs, some) }) }
     function update(targetId, newPrefs) {
         if (!targetId || !newPrefs) return false
+        if (!all.some(p => p.id === targetId)) return false
         const clean = sanitizePrefs(newPrefs, media)
         if (Object.keys(clean).length === 0) return false
         change(targetId, { prefs: clean })

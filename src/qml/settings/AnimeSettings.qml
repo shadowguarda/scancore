@@ -430,7 +430,7 @@ SettingsPane {
             title: qsTr("Colour")
             wide: Theme.compact
             Flow {
-                width: Math.min(subColorSeg.implicitWidth + 8 + customSubColorBtn.implicitWidth, parent.controlLimit)
+                width: Math.min(subColorSeg.implicitWidth + 8 + customSubColorBtn.implicitWidth, Math.max(0, parent.controlLimit))
                 spacing: 8
                 Segmented {
                     id: subColorSeg

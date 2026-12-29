@@ -187,10 +187,14 @@ Item {
                     visible: page.ready && !page.nothingEver
                     onClicked: {
                         const t = page.shown || {}
+                        const totalSeconds = Number(t.comic?.seconds || 0) + Number(t.novel?.seconds || 0)
+                            + Number(t.anime?.seconds || 0) + Number(t.music?.seconds || 0)
+                        const totalUnits = Number(t.comic?.units || 0) + Number(t.novel?.units || 0)
+                            + Number(t.anime?.units || 0)
                         const lines = [
                             qsTr("SCANCORE Activity (%1)").arg(page.when || page.span),
-                            qsTr("Time: %1").arg(page.duration(t.seconds || 0)),
-                            qsTr("Units: %1").arg(page.count(Math.round(t.units || 0))),
+                            qsTr("Time: %1").arg(page.duration(totalSeconds)),
+                            qsTr("Units: %1").arg(page.count(Math.round(totalUnits))),
                             qsTr("Streak: %1 days (best %2)").arg(page.look?.ever?.streak || 0).arg(page.look?.ever?.longest || 0)
                         ]
                         App.copy(lines.join("\n"))

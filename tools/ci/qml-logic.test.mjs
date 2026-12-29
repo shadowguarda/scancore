@@ -902,6 +902,7 @@ test('ReadingPreset.importJson enforces 64 KB cap, media match, control-char str
   // Duplicate & update work cleanly
   const dupId = ctx.duplicate(imp.id)
   assert.ok(dupId)
+  assert.equal(ctx.update('missing-id', { readerMode: 'strip' }), false)
   assert.equal(ctx.update(dupId, { bogus: 1 }), false)
   assert.equal(ctx.update(dupId, { readerMode: 'strip' }), true)
   assert.equal(settings.readerPresets.find(p => p.id === dupId).prefs.readerMode, 'strip')

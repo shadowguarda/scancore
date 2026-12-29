@@ -89,7 +89,7 @@ SettingsPane {
             title: qsTr("Readers' keys below")
             description: pane.profile ? qsTr("Changing the profile “%1”").arg(pane.profile) : qsTr("Changing the everyday keys")
             Flow {
-                width: Theme.compact ? Math.max(200, pane.width - 64) : undefined
+                width: Theme.compact ? Math.max(200, pane.width - 64) : implicitWidth
                 spacing: 8
                 Select {
                     Accessible.name: qsTr("Key profile")
@@ -111,7 +111,7 @@ SettingsPane {
             title: qsTr("New profile")
             description: qsTr("Starts as the everyday keys")
             Flow {
-                width: Theme.compact ? Math.max(200, pane.width - 64) : undefined
+                width: Theme.compact ? Math.max(200, pane.width - 64) : implicitWidth
                 spacing: 8
                 InlineField {
                     id: profileName

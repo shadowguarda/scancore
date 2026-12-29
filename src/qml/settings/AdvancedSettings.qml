@@ -22,7 +22,7 @@ SettingsPane {
             .arg(intervals.length).arg(fps).arg(avg.toFixed(1)).arg(p95.toFixed(1)).arg(worst.toFixed(1)).arg(slow)
         if (renders.length) {
             const rAvg = renders.reduce((s, v) => s + v, 0) / renders.length
-            const rWorst = Math.max.apply(null, renders)
+            const rWorst = renders.reduce((m, v) => Math.max(m, v), 0)
             out += qsTr(" (render avg %1 ms, worst %2 ms)").arg(rAvg.toFixed(1)).arg(rWorst.toFixed(1))
         }
         return out

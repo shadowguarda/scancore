@@ -225,9 +225,10 @@ Item {
                         readonly property var parts: {
                             const s = page.stats
                             if (!s || !s.total) return []
-                            const comic = Number((s.total.comic && s.total.comic.seconds) || 0)
-                            const novel = Number((s.total.novel && s.total.novel.seconds) || 0)
-                            const anime = Number((s.total.anime && s.total.anime.seconds) || 0)
+                            const byMedia = s.total.byMedia || {}
+                            const comic = Number(byMedia.comic || 0)
+                            const novel = Number(byMedia.novel || 0)
+                            const anime = Number(byMedia.anime || 0)
                             const music = Number((s.music && s.music.seconds) || 0)
                             const sum = comic + novel + anime + music
                             if (sum <= 0) return []
