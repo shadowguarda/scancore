@@ -185,6 +185,57 @@ Column {
         onRefresh: shelf.retry()
     }
 
+    Loader {
+        active: shelf.refreshable && !shelf.loading && (shelf.cached || shelf.error.length > 0)
+        visible: active
+        x: Theme.gutter
+        width: Math.max(120, shelf.width - 2 * Theme.gutter)
+        sourceComponent: Rectangle {
+            width: parent ? parent.width : 300
+            height: Math.max(38, staleRow.implicitHeight + 12)
+            radius: Theme.radiusMd
+            color: shelf.error.length > 0 ? Theme.alpha(Theme.danger, 0.1) : Theme.surface2
+            border.width: 1
+            border.color: shelf.error.length > 0 ? Theme.alpha(Theme.danger, 0.35) : Theme.border
+            Row {
+                id: staleRow
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: 12
+                anchors.rightMargin: 8
+                spacing: 10
+                Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: shelf.error.length > 0 ? "triangle-alert" : "clock"
+                    size: 14
+                    color: shelf.error.length > 0 ? Theme.danger : Theme.textMuted
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.max(60, staleRow.width - refreshSectionBtn.width - 34)
+                    text: shelf.error.length > 0
+                        ? qsTr("Could not load this section")
+                        : qsTr("Showing saved results — refresh to update")
+                    color: Theme.textMuted
+                    font.family: Theme.fontSans
+                    font.pixelSize: Theme.textXs
+                    elide: Text.ElideRight
+                }
+                ScButton {
+                    id: refreshSectionBtn
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: shelf.refreshing ? qsTr("Refreshing…") : qsTr("Refresh this section")
+                    iconName: "refresh-cw"
+                    variant: "tonal"
+                    compact: true
+                    enabled: !shelf.refreshing
+                    onClicked: shelf.retry()
+                }
+            }
+        }
+    }
+
     Column {
     id: contents
     width: parent.width

@@ -17,10 +17,16 @@ Item {
     // known stays while it is measured again.
     property var space: null
     property var spaceTask: Downloads.space()
+    property string diskSizeText: ""
+    property var sizeOnDiskTask: Downloads.sizeOnDisk()
     Connections {
         target: page.spaceTask
         function onFinished(result) { page.space = result; page.measured = true }
         function onFailed() { page.measured = true }
+    }
+    Connections {
+        target: page.sizeOnDiskTask
+        function onFinished(result) { page.diskSizeText = String(result || "") }
     }
     // The list goes by size: it waits for that a moment, not longer.
     property bool measured: false
@@ -57,9 +63,13 @@ Item {
     onSavedCountChanged: if (measured) again.restart()
     readonly property int songCount: songs.length
     onSongCountChanged: if (measured) again.restart()
-    Timer { id: again; interval: 1500; onTriggered: page.spaceTask = Downloads.space() }
+    Timer { id: again; interval: 1500; onTriggered: { page.spaceTask = Downloads.space(); page.sizeOnDiskTask = Downloads.sizeOnDisk() } }
     readonly property int failedCount: items.filter(i => i.status === "failed").length
     readonly property int queueRemainingCount: items.filter(i => i.status !== "done" && i.status !== "failed").length
+    readonly property int linkedDownloadsCount: {
+        App.dependOn(Downloads.revision)
+        return Downloads.linkedCount()
+    }
     property string searchFilter: ""
     property string sortBy: "size" // "size" | "title" | "chapters" | "recent"
     property var epubTask: null
@@ -210,11 +220,11 @@ Item {
         readonly property var tints: [0, 0.34, 0.54, 0.7, 0.82].map(t => Theme.mix(Theme.accent, Theme.base, t))
         spacing: 10
         Row {
-            visible: page.series.length > 0 || Number(page.space?.total) > 0
+            visible: page.series.length > 0 || Number(page.space?.total) > 0 || page.diskSizeText.length > 0
             spacing: 10
             Text {
                 id: sum
-                text: page.space ? App.formatBytes(page.space.total) : " "
+                text: page.space ? App.formatBytes(page.space.total) : (page.diskSizeText || " ")
                 color: Theme.text
                 font.family: Theme.fontDisplay
                 font.pixelSize: Math.round(40 * Theme.textScale)
@@ -267,6 +277,59 @@ Item {
                 }
             }
         }
+        Column {
+            id: diskGuard
+            visible: !!page.space && Number(page.space.free ?? -1) >= 0
+            width: parent.width
+            spacing: 5
+            readonly property real usedBytes: Number(page.space?.total || 0)
+            readonly property real freeBytes: Number(page.space?.free || 0)
+            readonly property real ratio: Math.max(0, Math.min(1, usedBytes / Math.max(1, usedBytes + freeBytes)))
+            readonly property bool lowSpace: freeBytes < 512 * 1024 * 1024
+            readonly property bool criticalSpace: freeBytes < 128 * 1024 * 1024
+            readonly property color guardColor: criticalSpace ? Theme.danger : lowSpace ? Theme.warning : Theme.accent
+            Rectangle {
+                width: parent.width
+                height: 6
+                radius: 3
+                color: Theme.alpha(Theme.text, 0.08)
+                Rectangle {
+                    width: Math.max(diskGuard.usedBytes > 0 ? 6 : 0, parent.width * diskGuard.ratio)
+                    height: parent.height
+                    radius: 3
+                    color: diskGuard.guardColor
+                }
+            }
+            Text {
+                width: parent.width
+                wrapMode: Text.Wrap
+                text: diskGuard.criticalSpace ? qsTr("Very low free space · %1 free").arg(App.formatBytes(diskGuard.freeBytes))
+                    : diskGuard.lowSpace ? qsTr("Low free space · %1 free").arg(App.formatBytes(diskGuard.freeBytes))
+                    : qsTr("%1 on disk · %2 free").arg(page.diskSizeText || App.formatBytes(diskGuard.usedBytes)).arg(App.formatBytes(diskGuard.freeBytes))
+                color: diskGuard.lowSpace ? diskGuard.guardColor : Theme.textFaint
+                font.family: Theme.fontSans
+                font.pixelSize: Theme.textXs
+                font.features: { "tnum": 1 }
+            }
+        }
+        Rectangle {
+            visible: page.linkedDownloadsCount > 0
+            height: 26
+            width: linkedLabel.implicitWidth + 20
+            radius: 13
+            color: Theme.surface2
+            border.width: 1
+            border.color: Theme.border
+            Text {
+                id: linkedLabel
+                anchors.centerIn: parent
+                text: page.linkedDownloadsCount === 1 ? qsTr("1 linked from Mihon") : qsTr("%1 linked from Mihon").arg(page.linkedDownloadsCount)
+                color: Theme.textMuted
+                font.family: Theme.fontSans
+                font.pixelSize: Theme.textXs
+                font.features: { "tnum": 1 }
+            }
+        }
     }
     // ------------------------------------------------ what is on its way
     component Coming: Column {
@@ -274,13 +337,40 @@ Item {
         property bool all: false
         readonly property int most: page.wide ? 3 : 4
         spacing: 8
-        Text {
+        Rectangle {
             visible: Downloads.waiting && !Downloads.paused && page.coming.length > 0
-            bottomPadding: 2
-            text: Downloads.unmetered ? qsTr("Waiting for unmetered Wi-Fi or Ethernet") : qsTr("Waiting for network")
-            color: Theme.textMuted
-            font.family: Theme.fontSans
-            font.pixelSize: Theme.textMd
+            width: parent.width
+            height: visible ? netWaitRow.implicitHeight + 16 : 0
+            radius: Theme.radiusLg
+            color: Theme.alpha(Theme.warning, 0.12)
+            border.width: 1
+            border.color: Theme.alpha(Theme.warning, 0.35)
+            Flow {
+                id: netWaitRow
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.margins: 10
+                spacing: 8
+                Icon {
+                    name: Downloads.unmetered ? "wifi" : "wifi-off"
+                    size: 16
+                    color: Theme.warning
+                }
+                Text {
+                    text: Downloads.unmetered ? qsTr("Waiting for unmetered Wi-Fi or Ethernet") : qsTr("Waiting for network")
+                    color: Theme.warning
+                    font.family: Theme.fontSans
+                    font.pixelSize: Theme.textSm
+                    font.weight: Font.DemiBold
+                }
+                ScButton {
+                    compact: true
+                    variant: "ghost"
+                    text: Downloads.unmetered ? qsTr("Use any network") : qsTr("Wi-Fi only")
+                    onClicked: page.turnUnmetered()
+                }
+            }
         }
         Repeater {
             model: queue.all ? page.coming : page.coming.slice(0, queue.most)
@@ -514,7 +604,10 @@ Item {
                         iconName: "refresh-cw"
                         variant: "primary"
                         compact: true
-                        onClicked: Downloads.retryFailed()
+                        onClicked: {
+                            Downloads.retryFailed()
+                            Router.toast(qsTr("Retrying failed downloads"), "info")
+                        }
                     }
                     ScButton {
                         text: qsTr("Clear failed")
@@ -582,6 +675,25 @@ Item {
                     ]
                     value: page.sortBy
                     onPicked: (v) => page.sortBy = String(v)
+                }
+            }
+            Flow {
+                visible: page.medias.length > 0 && page.measured && page.shown !== "music"
+                    && (page.searchFilter.trim().length > 0 || page.sortBy !== "size")
+                x: Theme.gutter
+                width: parent.width - 2 * Theme.gutter
+                topPadding: 4
+                bottomPadding: 4
+                spacing: 8
+                Chip {
+                    selected: true
+                    roomy: true
+                    text: qsTr("Clear search & reset sort")
+                    trailingIcon: "x"
+                    onClicked: {
+                        page.searchFilter = ""
+                        page.sortBy = "size"
+                    }
                 }
             }
             Item { width: 1; height: 4 }

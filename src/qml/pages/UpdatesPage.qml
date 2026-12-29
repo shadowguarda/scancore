@@ -129,6 +129,38 @@ Item {
     }
 
     property var opened: ({})
+    readonly property var expandableKeys: {
+        const keys = []
+        const listDays = page.days || []
+        for (let i = 0; i < listDays.length; i++) {
+            const items = listDays[i].items || []
+            for (let j = 0; j < items.length; j++) {
+                const entry = items[j]
+                if (entry && entry.series && entry.series.units && entry.series.units.length > 1) {
+                    keys.push((entry.day || "") + entry.series.id)
+                }
+            }
+        }
+        return keys
+    }
+    readonly property bool allExpanded: {
+        const keys = page.expandableKeys
+        if (keys.length === 0) return false
+        for (let i = 0; i < keys.length; i++) {
+            if (page.opened[keys[i]] !== true) return false
+        }
+        return true
+    }
+    function toggleExpandAll() {
+        if (page.allExpanded) {
+            page.opened = ({})
+            return
+        }
+        const next = {}
+        const keys = page.expandableKeys
+        for (let i = 0; i < keys.length; i++) next[keys[i]] = true
+        page.opened = next
+    }
     function toggle(key) {
         const next = Object.assign({}, opened)
         if (next[key]) delete next[key]
@@ -304,6 +336,18 @@ Item {
                     selected: page.unreadOnly
                     onClicked: page.unreadOnly = !page.unreadOnly
                 }
+                Chip {
+                    text: page.checking ? qsTr("Checking…") : qsTr("Check now")
+                    iconName: "refresh-cw"
+                    enabled: !page.checking
+                    onClicked: page.checkTask = Library.checkUpdates()
+                }
+                Chip {
+                    visible: page.expandableKeys.length > 0
+                    text: page.allExpanded ? qsTr("Collapse all") : qsTr("Expand all")
+                    iconName: page.allExpanded ? "chevron-up" : "chevron-down"
+                    onClicked: page.toggleExpandAll()
+                }
                 ScButton {
                     visible: page.visibleUnreadCount > 0
                     text: qsTr("Mark all read")
@@ -311,6 +355,28 @@ Item {
                     variant: "tonal"
                     compact: true
                     onClicked: page.markAllVisibleRead()
+                }
+                ScButton {
+                    visible: Library.unreadUpdates > 0
+                    text: qsTr("Mark all seen")
+                    iconName: "eye"
+                    variant: "ghost"
+                    compact: true
+                    onClicked: {
+                        Library.markAllSeen()
+                        Router.toast(qsTr("All updates marked as seen"), "success")
+                    }
+                }
+                Text {
+                    height: 32
+                    verticalAlignment: Text.AlignVCenter
+                    leftPadding: 4
+                    text: page.visibleUnreadCount > 0
+                        ? qsTr("%1 unread").arg(page.visibleUnreadCount)
+                        : qsTr("All caught up")
+                    color: Theme.textFaint
+                    font.family: Theme.fontSans
+                    font.pixelSize: Theme.textXs
                 }
             }
             Item { width: 1; height: Theme.compact ? 10 : 12 }

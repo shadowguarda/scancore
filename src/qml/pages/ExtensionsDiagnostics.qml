@@ -72,6 +72,18 @@ Item {
 
     function age(ms) { return ms > 0 ? Router.ago(Math.round(ms / 1000)) : "" }
 
+    function copyAvailableSummary() {
+        const s = Extensions.availableSummary() || ({ count: 0, languages: [], own: "" })
+        const langs = Array.from(s.languages || [])
+        const text = [
+            "Available extensions: " + Number(s.count || 0),
+            "Preferred language: " + (s.own || "none"),
+            "Languages (" + langs.length + "): " + langs.join(", ")
+        ].join("\n")
+        App.copy(text)
+        Router.toast(qsTr("Available summary copied"), "success")
+    }
+
     CrashReportsDialog { id: reportPreview }
     SmoothFlickable {
         anchors.fill: parent
@@ -84,6 +96,12 @@ Item {
             PageHeader {
                 title: qsTr("Diagnostics")
                 showBack: true
+                ScButton {
+                    text: qsTr("Copy summary")
+                    iconName: "copy"
+                    variant: "ghost"
+                    onClicked: page.copyAvailableSummary()
+                }
                 ScButton {
                     text: qsTr("Preview report")
                     iconName: "copy"
@@ -201,20 +219,58 @@ Item {
             }
 
             SettingsGroup {
+                id: networkGroup
                 x: Theme.gutter
                 width: parent.width - 2 * Theme.gutter
                 activeFocusOnTab: App.tv
                 title: qsTr("Sites the extensions contacted")
                 note: qsTr("This session only.")
+                property string hostFilter: ""
+                readonly property var filteredRows: {
+                    const q = hostFilter.trim().toLowerCase()
+                    if (!q) return page.networkRows
+                    const out = []
+                    for (let i = 0; i < page.networkRows.length; i++) {
+                        const row = page.networkRows[i]
+                        const nameHit = String(row.name || "").toLowerCase().includes(q) || String(row.pkg || "").toLowerCase().includes(q)
+                        const matchedHosts = nameHit ? row.hosts : row.hosts.filter(h => String(h.host || "").toLowerCase().includes(q))
+                        if (matchedHosts.length > 0)
+                            out.push({ pkg: row.pkg, name: row.name, hosts: matchedHosts })
+                    }
+                    return out
+                }
+                Row {
+                    visible: page.networkRows.length > 0
+                    x: 16
+                    width: parent.width - 32
+                    topPadding: 10
+                    bottomPadding: 4
+                    spacing: 8
+                    InlineField {
+                        id: hostFilterField
+                        width: Math.max(120, parent.width - (clearHostBtn.visible ? clearHostBtn.width + 8 : 0))
+                        placeholderText: qsTr("Filter hosts or extensions…")
+                        onTextChanged: networkGroup.hostFilter = text
+                    }
+                    ScButton {
+                        id: clearHostBtn
+                        visible: networkGroup.hostFilter.trim().length > 0
+                        compact: true
+                        variant: "ghost"
+                        text: qsTr("Clear")
+                        anchors.verticalCenter: hostFilterField.verticalCenter
+                        onClicked: hostFilterField.text = ""
+                    }
+                }
                 SettingRow {
-                    visible: page.networkRows.length === 0
+                    visible: networkGroup.filteredRows.length === 0
                     iconName: "globe"
-                    title: qsTr("Nothing yet")
-                    description: qsTr("Browse or read with an extension and come back.")
+                    title: page.networkRows.length === 0 ? qsTr("Nothing yet") : qsTr("No hosts match")
+                    description: page.networkRows.length === 0 ? qsTr("Browse or read with an extension and come back.") : qsTr("Try a different host or extension name.")
                 }
                 Repeater {
                     // One row per extension that went online (a handful).
-                    model: page.networkRows
+                    model: networkGroup.filteredRows
                     SettingRow {
                         required property var modelData
                         iconName: "globe"
@@ -228,16 +284,23 @@ Item {
                 id: hostLogGroup
                 x: Theme.gutter
                 width: parent.width - 2 * Theme.gutter
-                visible: (page.report.log || "").length > 0
+                readonly property string rawLog: page.report.log || Extensions.hostLog() || ""
+                visible: rawLog.length > 0
                 activeFocusOnTab: App.tv
                 title: qsTr("Host log")
                 note: qsTr("The end of extensions/host.log.")
                 property string logFilter: ""
+                property bool errorOnly: false
                 readonly property string filteredLog: {
-                    const raw = page.report.log || ""
+                    const raw = rawLog
                     const q = logFilter.trim().toLowerCase()
-                    if (!q) return raw
-                    return raw.split("\n").filter(line => line.toLowerCase().includes(q)).join("\n")
+                    if (!q && !errorOnly) return raw
+                    const errRe = /\b(error|err|fail|failed|exception|warn|warning|fatal|panic|timeout)\b/i
+                    return raw.split("\n").filter(function(line) {
+                        if (errorOnly && !errRe.test(line)) return false
+                        if (q && !line.toLowerCase().includes(q)) return false
+                        return true
+                    }).join("\n")
                 }
                 Row {
                     x: 16
@@ -258,8 +321,28 @@ Item {
                         compact: true
                         anchors.verticalCenter: logFilterField.verticalCenter
                         onClicked: {
-                            App.copy(hostLogGroup.filteredLog || page.report.log || "")
+                            App.copy(hostLogGroup.filteredLog || hostLogGroup.rawLog)
                             Router.toast(qsTr("Host log copied"), "success")
+                        }
+                    }
+                }
+                Flow {
+                    x: 16
+                    width: parent.width - 32
+                    topPadding: 8
+                    spacing: 8
+                    Chip {
+                        selected: hostLogGroup.errorOnly
+                        text: qsTr("Errors only")
+                        onClicked: hostLogGroup.errorOnly = !hostLogGroup.errorOnly
+                    }
+                    Chip {
+                        visible: hostLogGroup.logFilter.trim().length > 0 || hostLogGroup.errorOnly
+                        text: qsTr("Clear filters")
+                        trailingIcon: "x"
+                        onClicked: {
+                            logFilterField.text = ""
+                            hostLogGroup.errorOnly = false
                         }
                     }
                 }

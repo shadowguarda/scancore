@@ -107,6 +107,31 @@ Item {
         App.copy(link)
         Router.toast(qsTr("Setup link copied. Opening it adds your repositories and extensions."), "success")
     }
+    function formatInstalledList(list) {
+        const rows = Array.from(list || [])
+        if (rows.length === 0) return ""
+        const lines = []
+        for (let i = 0; i < rows.length; i++) {
+            const e = rows[i]
+            const ver = e.version ? " (v" + e.version + ")" : ""
+            const kind = e.kind ? " [" + e.kind + "]" : ""
+            const srcCount = Array.isArray(e.sources) ? e.sources.length : Number(e.sourceCount || 0)
+            const tail = srcCount > 0 ? " — " + srcCount + (srcCount === 1 ? " source" : " sources") : ""
+            lines.push((e.name || e.pkg || "") + ver + kind + tail)
+        }
+        return lines.join("\n")
+    }
+    function copyInstalledList() {
+        const list = Extensions.installedBrief("", "")
+        const text = formatInstalledList(list)
+        if (!text) {
+            Router.toast(qsTr("Nothing installed yet."), "info")
+            return
+        }
+        App.copy(text)
+        const n = Array.from(list || []).length
+        Router.toast(n === 1 ? qsTr("Copied 1 installed extension") : qsTr("Copied %1 installed extensions").arg(n), "success")
+    }
     function openImportSetup() {
         const d = importSetup.get()
         d.value = ""
@@ -688,6 +713,7 @@ Item {
                 detail: Extensions.checkedAt > 0 ? Router.ago(Extensions.checkedAt) : "", run: () => page.check() },
             !Profiles.restricted && { text: qsTr("18+"), icon: "eye", checked: App.settings.showNsfwSources === true, run: () => App.setSetting("showNsfwSources", App.settings.showNsfwSources !== true) },
             page.installedCount > 0 && { text: qsTr("Share this setup"), icon: "share-2", run: () => page.shareSetup() },
+            page.installedCount > 0 && { text: qsTr("Copy installed list"), icon: "copy", run: () => page.copyInstalledList() },
             { text: qsTr("Add-ons and servers"), icon: "server", run: () => Router.openSettings("sources") },
             { text: qsTr("Diagnostics"), icon: "gauge", run: () => Router.openExtensionsDiagnostics() }].filter(Boolean)
         Component.onCompleted: field.text = page.query

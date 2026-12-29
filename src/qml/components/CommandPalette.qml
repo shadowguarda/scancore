@@ -165,6 +165,7 @@ Popup {
                 { icon: "sparkles", label: Motion.reduced ? qsTr("Turn animations back on") : qsTr("Reduce motion"),
                   run: () => App.setSetting("reducedMotion", !Motion.reduced) },
                 { icon: "refresh-cw", label: qsTr("Check the library for new chapters"), run: () => checkLibrary() },
+                { icon: "refresh-cw", label: qsTr("Refresh sources"), detail: qsTr("Extensions & catalogues"), run: () => refreshAllSources() },
                 { icon: "puzzle", label: qsTr("Extensions"), run: () => Router.openExtensions() },
                 { icon: "stethoscope", label: qsTr("Diagnostics"), run: () => Router.openExtensionsDiagnostics() },
                 { icon: "heart-pulse", label: qsTr("Library health"), run: () => Router.openLibraryCare() },
@@ -185,6 +186,24 @@ Popup {
                 commands.push({ icon: "cloud", label: qsTr("Sync with scancore.onl"), run: () => Account.sync() })
             if (!App.mobile)
                 commands.push({ icon: "keyboard", label: qsTr("Keyboard shortcuts"), detail: "?", run: () => Router.shell.openShortcuts() })
+            App.dependOn(PageLayout.revision)
+            const homeLayouts = PageLayout.savedLayouts("home") || []
+            for (let i = 0; i < homeLayouts.length; i++) {
+                const entry = homeLayouts[i]
+                if (!entry || !entry.name) continue
+                const layoutName = String(entry.name)
+                commands.push({
+                    icon: "layout-grid",
+                    label: qsTr("Layout: %1").arg(layoutName),
+                    detail: qsTr("Home"),
+                    run: () => {
+                        if (PageLayout.applyNamedLayout("home", layoutName))
+                            Router.toast(qsTr("Applied layout: %1").arg(layoutName), "success")
+                        else
+                            Router.toast(qsTr("Could not apply layout"), "error")
+                    }
+                })
+            }
             for (const c of commands)
                 if (!lower || c.label.toLowerCase().includes(lower))
                     out.push(Object.assign({ group: qsTr("Commands") }, c))
@@ -195,9 +214,14 @@ Popup {
     // Held here so the check is not cancelled when the palette closes.
     property var checkTask: null
     property var extTask: null
+    property var sourcesTask: null
     function checkLibrary() {
         Router.toast(qsTr("Checking your library for new chapters…"))
         checkTask = Library.checkUpdates()
+    }
+    function refreshAllSources() {
+        Router.toast(qsTr("Refreshing sources…"))
+        sourcesTask = App.refreshSources()
     }
     Connections {
         target: root.checkTask
@@ -210,6 +234,11 @@ Popup {
         target: root.extTask
         function onFinished() { Router.toast(qsTr("Extensions checked")) }
         function onFailed(error) { Router.toast(error, "error") }
+    }
+    Connections {
+        target: root.sourcesTask
+        function onFinished() { Router.toast(qsTr("Sources refreshed"), "success") }
+        function onFailed(error) { Router.toast(error || qsTr("Could not refresh sources"), "error") }
     }
 
     function searchIn(section, q) {

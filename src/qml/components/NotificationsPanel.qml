@@ -32,6 +32,16 @@ Popup {
         App.dependOn(Qt.application.state)
         return App.platform === "android" && App.settings.notifyUpdates !== false && !Notifications.systemAllowed()
     }
+    readonly property int syncedUnread: {
+        App.dependOn(Library.unreadUpdates, Notifications.revision)
+        return Number(Notifications.unread || 0)
+    }
+    readonly property int unreadUpdatesCount: {
+        App.dependOn(Library.unreadUpdates, Notifications.revision)
+        return Number(Library.unreadUpdates || 0)
+    }
+    onSyncedUnreadChanged: if (panel.opened) refresh.restart()
+    onUnreadUpdatesCountChanged: if (panel.opened) refresh.restart()
 
     function reload() { task = Notifications.list(100) }
     function formatTime(raw) {
@@ -136,14 +146,54 @@ Popup {
             id: head
             width: parent.width
             height: 64
-            Text {
+            Row {
                 x: 20
                 anchors.verticalCenter: parent.verticalCenter
-                text: qsTr("Notifications")
-                color: Theme.text
-                font.family: Theme.fontDisplay
-                font.pixelSize: Theme.textXl
-                font.weight: Font.DemiBold
+                spacing: 8
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Notifications")
+                    color: Theme.text
+                    font.family: Theme.fontDisplay
+                    font.pixelSize: Theme.textXl
+                    font.weight: Font.DemiBold
+                }
+                Rectangle {
+                    visible: panel.syncedUnread > 0
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: 22
+                    width: Math.max(22, unreadBadgeText.implicitWidth + 12)
+                    radius: 11
+                    color: Theme.accent
+                    Text {
+                        id: unreadBadgeText
+                        anchors.centerIn: parent
+                        text: panel.syncedUnread > 99 ? "99+" : String(panel.syncedUnread)
+                        color: Theme.accentInk
+                        font.family: Theme.fontSans
+                        font.pixelSize: Theme.textXs
+                        font.weight: Font.DemiBold
+                    }
+                }
+                Rectangle {
+                    visible: panel.unreadUpdatesCount > 0
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: 22
+                    width: updBadgeText.implicitWidth + 14
+                    radius: 11
+                    color: Theme.surface2
+                    border.width: 1
+                    border.color: Theme.border
+                    Text {
+                        id: updBadgeText
+                        anchors.centerIn: parent
+                        text: qsTr("%1 new").arg(panel.unreadUpdatesCount)
+                        color: Theme.textMuted
+                        font.family: Theme.fontSans
+                        font.pixelSize: Theme.textXs
+                        font.weight: Font.Medium
+                    }
+                }
             }
             Row {
                 anchors.right: parent.right
@@ -151,7 +201,7 @@ Popup {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 2
                 IconButton {
-                    visible: Notifications.unread > 0
+                    visible: panel.syncedUnread > 0
                     iconName: "list-checks"
                     tip: qsTr("Mark all as read")
                     onClicked: Notifications.markAllRead()

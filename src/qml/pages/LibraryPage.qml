@@ -411,6 +411,49 @@ Item {
     readonly property bool tight: Theme.compact
     // Things that want a look, until the user has seen them.
     readonly property bool caring: Upkeep.attention > Number(App.settings.libraryCareHiddenAt || 0)
+    // Instant stats header strip (#16).
+    readonly property var libraryStats: {
+        App.dependOn(Library.revision)
+        return Library.stats()
+    }
+    // Quick random pick from current filtered entries (#14).
+    function openRandom() {
+        if (entries.length === 0) return
+        const pick = entries[Math.floor(Math.random() * entries.length)]
+        if (pick) Router.openSeries(pick, null)
+    }
+    // RFC 4180 CSV escaping for visible library export (#15).
+    function formatEntriesCsv(list) {
+        const esc = function(v) {
+            const s = String(v === undefined || v === null ? "" : v)
+            return /[",\r\n]/.test(s) ? "\"" + s.replace(/"/g, "\"\"") + "\"" : s
+        }
+        const rows = ["Title,Media,Category,Source,Unread,Favourite"]
+        const arr = list || []
+        for (let i = 0; i < arr.length; i++) {
+            const e = arr[i]
+            rows.push([
+                esc(e.title || ""),
+                esc(e.media || ""),
+                esc(e.category || "reading"),
+                esc(e.sourceLabel || e.source || ""),
+                esc(e.unread || 0),
+                esc(e.favourite ? "yes" : "no")
+            ].join(","))
+        }
+        return rows.join("\n")
+    }
+    function exportVisible() {
+        if (entries.length === 0) {
+            Router.toast(qsTr("Nothing to export"), "info")
+            return
+        }
+        const csv = formatEntriesCsv(entries)
+        if (App.mobile && App.shareText(csv, qsTr("Library export"))) return
+        App.copy(csv)
+        Router.toast(entries.length === 1 ? qsTr("Copied 1 title as CSV") : qsTr("Copied %1 titles as CSV").arg(entries.length), "success")
+    }
+
     // What is behind ⋯.
     function more() {
         const waiting = Library.unreadUpdates
@@ -424,8 +467,10 @@ Item {
             { text: checking ? qsTr("Checking…") : qsTr("Check for updates"), icon: "refresh-cw", enabled: !checking, run: () => checkTask = Library.checkUpdates() },
             { text: qsTr("Upcoming", "release radar"), icon: "calendar", run: () => Router.openUpcoming() },
             unfinished.length > 1 ? { text: qsTr("Surprise me"), icon: "shuffle", run: () => Router.openSeries(unfinished[Math.floor(Math.random() * unfinished.length)], null) } : undefined]
-        if (!songs && entries.length > 0)
+        if (!songs && entries.length > 0) {
             items.push({ text: qsTranslate("ListPicture", "List as a picture"), icon: "image", run: () => listPicture.get().show(category === "all" ? mediaOptions.find(o => o.value === media).label : categoryLabel, entries) })
+            items.push({ text: qsTr("Export visible as CSV"), icon: "download", run: () => page.exportVisible() })
+        }
         if (!songs) {
             items.push(null, { text: qsTr("Notes"), icon: "file-text", run: () => Router.shell.push("pages/ReadingIndex.qml", {}) },
                 { text: qsTr("Library health"), icon: "activity", detail: caring ? String(Upkeep.attention) : "",
@@ -635,6 +680,13 @@ Item {
                     }
                 }
                 RoundButton {
+                    visible: !page.songs && !page.selecting && page.entries.length > 0
+                    iconName: "shuffle"
+                    tip: qsTr("Random pick")
+                    Accessible.name: tip
+                    onClicked: page.openRandom()
+                }
+                RoundButton {
                     visible: !page.songs && !page.tight
                     iconName: "sliders-horizontal"
                     count: page.filterCount
@@ -699,6 +751,16 @@ Item {
                         trailingIcon: "x"
                         onClicked: modelData.off()
                     }
+                }
+                Chip {
+                    visible: !page.savedView && page.filterCount > 0
+                    roomy: true
+                    selected: true
+                    text: qsTr("Clear all")
+                    detail: String(page.filterCount)
+                    trailingIcon: "x"
+                    Accessible.name: qsTr("Clear all %1 active filters").arg(page.filterCount)
+                    onClicked: page.clearFilters()
                 }
                 Rectangle {
                     visible: !page.savedView && page.filterChips.length > 0
@@ -777,7 +839,53 @@ Item {
                 }
             }
 
-            Item { width: 1; height: Theme.compact ? 18 : 22; visible: !page.songs }
+            Flow {
+                visible: !page.songs && (page.libraryStats.saved || 0) > 0
+                x: Theme.gutter
+                width: parent.width - 2 * Theme.gutter
+                topPadding: 8
+                spacing: 10
+                Text {
+                    text: qsTr("%1 saved").arg(page.libraryStats.saved || 0)
+                    color: Theme.textMuted
+                    font.family: Theme.fontSans
+                    font.pixelSize: Theme.textXs
+                    font.features: { "tnum": 1 }
+                }
+                Text { text: "·"; color: Theme.textFaint; font.pixelSize: Theme.textXs }
+                Text {
+                    text: qsTr("%1 read").arg(page.libraryStats.read || 0)
+                    color: Theme.textMuted
+                    font.family: Theme.fontSans
+                    font.pixelSize: Theme.textXs
+                    font.features: { "tnum": 1 }
+                }
+                Text { text: "·"; color: Theme.textFaint; font.pixelSize: Theme.textXs }
+                Text {
+                    text: qsTr("%1 started").arg(page.libraryStats.series || 0)
+                    color: Theme.textMuted
+                    font.family: Theme.fontSans
+                    font.pixelSize: Theme.textXs
+                    font.features: { "tnum": 1 }
+                }
+                Text {
+                    visible: page.filterCount > 0 || page.filter.trim().length > 0 || page.category !== "all"
+                    text: "·"
+                    color: Theme.textFaint
+                    font.pixelSize: Theme.textXs
+                }
+                Text {
+                    visible: page.filterCount > 0 || page.filter.trim().length > 0 || page.category !== "all"
+                    text: qsTr("%1 shown").arg(page.entries.length)
+                    color: Theme.accent
+                    font.family: Theme.fontSans
+                    font.pixelSize: Theme.textXs
+                    font.weight: Font.DemiBold
+                    font.features: { "tnum": 1 }
+                }
+            }
+
+            Item { width: 1; height: Theme.compact ? 14 : 18; visible: !page.songs }
 
             // What the lists above change, sliding as one (SideSlide).
             Column {
