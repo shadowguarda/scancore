@@ -206,8 +206,9 @@ set_source_files_properties(qml/theme/Theme.qml qml/theme/Motion.qml qml/glass/G
     PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 # Qt 6.12.1 qmlcachegen AOT compiler crashes (SIGSEGV) in
 # QQmlJSLookupSignaturesRecorder::cantDesync on ThemePresetsPanel.qml
-# (CI run 52449429826). Keep cachegen enabled for all other QML files.
-set_source_files_properties(qml/settings/ThemePresetsPanel.qml
+# (CI run 52449429826) and ExtensionsDiagnostics.qml (CI run 52698487091).
+# Keep cachegen enabled for all other QML files.
+set_source_files_properties(qml/settings/ThemePresetsPanel.qml qml/pages/ExtensionsDiagnostics.qml
     PROPERTIES QT_QML_SKIP_CACHEGEN TRUE)
 
 if(NOT SCANCORE_QML_CACHE)
