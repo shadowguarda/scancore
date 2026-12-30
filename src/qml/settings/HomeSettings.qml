@@ -471,7 +471,7 @@ SettingsPane {
             model: (PageLayout.revision, PageLayout.savedLayouts("home"))
             SettingRow {
                 required property var modelData
-                iconName: "layout-template"
+                iconName: "layout-dashboard"
                 title: modelData.name
                 description: qsTr("Saved Home layout")
                 wide: Theme.compact
@@ -548,7 +548,7 @@ SettingsPane {
         }
 
         SettingRow {
-            iconName: "share"
+            iconName: "share-2"
             title: qsTr("Export or import")
             description: qsTr("Copy your Home layout as JSON or paste a shared layout.")
             wide: Theme.compact

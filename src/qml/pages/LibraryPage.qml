@@ -661,7 +661,7 @@ Item {
                 }
                 RoundButton {
                     visible: page.selecting
-                    iconName: "arrow-left-right"
+                    iconName: "arrow-right-left"
                     tip: qsTr("Invert selection")
                     Accessible.name: tip
                     onClicked: page.invertSelection()

@@ -385,7 +385,7 @@ SettingsPane {
         Row {
             width: parent.width
             spacing: 8
-            Icon { name: "file"; size: 16; color: Theme.textMuted; anchors.verticalCenter: parent.verticalCenter }
+            Icon { name: "file-text"; size: 16; color: Theme.textMuted; anchors.verticalCenter: parent.verticalCenter }
             Text {
                 width: parent.width - (syncedBadge.visible ? syncedBadge.width + 32 : 24)
                 anchors.verticalCenter: parent.verticalCenter

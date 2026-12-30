@@ -68,7 +68,7 @@ SettingsPane {
             Toggle { checked: App.settings.updateOnlyUnmetered === true; onToggled: App.setSetting("updateOnlyUnmetered", checked) }
         }
         SettingRow {
-            iconName: "battery"
+            iconName: "battery-warning"
             title: qsTr("Only while charging")
             description: qsTr("Saves battery during background library checks.")
             Toggle { checked: App.settings.updateOnlyCharging === true; onToggled: App.setSetting("updateOnlyCharging", checked) }

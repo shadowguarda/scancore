@@ -462,7 +462,7 @@ Item {
             saved ? muteEntry : { visible: false },
             { visible: knownId > 0, icon: "external-link", text: qsTr("Open on AniList"), run: () => App.openUrl("https://anilist.co/anime/" + knownId) },
             { visible: !!(media.title || ""), icon: "copy", text: qsTr("Copy title"), run: () => { App.copy(media.title || ""); Router.toast(qsTr("Title copied"), "success") } },
-            { visible: knownId > 0, icon: "hash", text: qsTr("Copy AniList ID"), run: () => { App.copy(String(knownId)); Router.toast(qsTr("AniList ID copied"), "success") } },
+            { visible: knownId > 0, icon: "list", text: qsTr("Copy AniList ID"), run: () => { App.copy(String(knownId)); Router.toast(qsTr("AniList ID copied"), "success") } },
             { visible: knownId > 0 || (fromSource && /^https?:/.test(sourceUrl)), icon: "link", text: qsTr("Copy link"),
               run: () => { App.copy(knownId > 0 ? "https://anilist.co/anime/" + knownId : sourceUrl); Router.toast(qsTr("Link copied"), "success") } },
             // Retro: a tile for it on the hub.

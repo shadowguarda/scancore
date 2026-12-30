@@ -1483,3 +1483,12 @@ test('ThemePresetsPanel.filterPresets matches name and summaryText case-insensit
 })
 
 
+
+test("ReadingPreset.sanitizePrefs preserves readerWarmth/Brightness and validates novel custom hex colors", () => {
+  const { ctx: comicCtx } = loadReadingPreset({}, "comic");
+  const comic = comicCtx.sanitizePrefs({ readerWarmth: 0.4, readerBrightness: 0.5, readerPreload: 8, readerVolumeKeys: true, readerProgressLook: "line" }, "comic");
+  assert.deepEqual(JSON.parse(JSON.stringify(comic)), { readerWarmth: 0.4, readerBrightness: 0.5, readerPreload: 8, readerVolumeKeys: true, readerProgressLook: "line" });
+  const { ctx: novelCtx } = loadReadingPreset({}, "novel");
+  const novel = novelCtx.sanitizePrefs({ novelCustomBg: "#1b1a17", novelCustomText: "not-a-hex", novelAutoScrollSpeed: 3 }, "novel");
+  assert.deepEqual(JSON.parse(JSON.stringify(novel)), { novelCustomBg: "#1b1a17", novelAutoScrollSpeed: 3 });
+});

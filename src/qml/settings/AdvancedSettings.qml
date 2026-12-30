@@ -158,7 +158,7 @@ SettingsPane {
     SettingsGroup {
         title: qsTr("Diagnostics")
         SettingRow {
-            iconName: "stethoscope"
+            iconName: "activity"
             title: qsTr("Extension diagnostics")
             description: qsTr("Inspect source health, network checks and logs.")
             clickable: true
@@ -225,7 +225,7 @@ SettingsPane {
             }
         }
         SettingRow {
-            iconName: "timer"
+            iconName: "clock"
             title: qsTr("5-second frame benchmark")
             description: pane.benchmarkRunning
                 ? qsTr("Benchmarking… %1 s left. Scroll or switch tabs.").arg(pane.benchmarkRemaining)

@@ -357,17 +357,8 @@ Item {
     readonly property var sources: { App.dependOn(Extensions.revision); return Comics.sources().filter(s => s.enabled && (!s.nsfw || page.mature)) }
     // Built-in vs extension source filter (#67).
     property string sourceOrigin: "all"
-    readonly property var builtinSourceKeys: {
-        App.dependOn(Extensions.revision)
-        const map = {}
-        const list = Comics.builtinSources()
-        for (let i = 0; i < list.length; ++i) {
-            if (list[i] && list[i].key) map[list[i].key] = true
-        }
-        return map
-    }
     readonly property var allPickable: sources.filter(s => s.key !== "local")
-    readonly property int builtinPickableCount: allPickable.filter(s => !!builtinSourceKeys[s.key]).length
+    readonly property int builtinPickableCount: allPickable.filter(s => s.extension !== true).length
     readonly property int extensionPickableCount: allPickable.length - builtinPickableCount
     // Each site has filters and lists of its own: a new choice starts fresh.
     function freshSite() {
@@ -384,9 +375,9 @@ Item {
         Qt.callLater(() => page.run(field.text))
     }
     readonly property var pickable: sourceOrigin === "builtin"
-        ? allPickable.filter(s => !!builtinSourceKeys[s.key])
+        ? allPickable.filter(s => s.extension !== true)
         : sourceOrigin === "extension"
-        ? allPickable.filter(s => !builtinSourceKeys[s.key])
+        ? allPickable.filter(s => s.extension === true)
         : allPickable
     SourcePickSheet {
         id: pickSheet

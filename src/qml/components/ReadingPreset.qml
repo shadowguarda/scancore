@@ -27,11 +27,33 @@ QtObject {
         readerMode: ["auto", "strip", "paged"],
         readerDirection: ["ltr", "rtl"],
         readerSpread: ["single", "double"],
+        readerFirstAlone: "bool",
         readerGap: [0, 40],
         readerCrop: "bool",
         readerSplitWide: "bool",
         readerTapZones: ["sides", "lshape", "kindle", "edge", "off"],
+        readerTapInvert: "bool",
+        readerStripTaps: "bool",
+        readerStripBar: "bool",
+        readerVolumeKeys: "bool",
+        readerDoubleTapZoom: "bool",
+        readerLongPressZoom: "bool",
+        readerLongPressZoomAt: [1, 4],
+        readerZoomOut: "bool",
+        readerKeepAwake: "bool",
+        readerLandscape: "bool",
+        readerGuided: "bool",
+        readerGrey: "bool",
+        readerInvert: "bool",
+        readerSharpen: "bool",
+        readerUpscale: "bool",
+        readerLens: "bool",
+        readerPreload: [0, 20],
+        readerAutoSpeed: [0, 10],
+        readerBrightness: [0.1, 1.0],
+        readerWarmth: [0.0, 1.0],
         readerProgressEdge: ["left", "right", "bottom"],
+        readerProgressLook: ["bar", "line", "dots", "off"],
         readerProgressBar: "boolOrControls",
         readerProgressWidth: [1, 16],
         readerProgressOpacity: [0.1, 1.0],
@@ -41,6 +63,8 @@ QtObject {
     })
     readonly property var allowedNovelKeys: ({
         novelTheme: ["app", "paper", "sepia", "dark", "black", "custom"],
+        novelCustomBg: "hex",
+        novelCustomText: "hex",
         novelFont: ["Literata", "DM Sans", "Space Grotesk"],
         novelSize: [13, 34],
         novelLineHeight: [1.2, 2.2],
@@ -51,6 +75,12 @@ QtObject {
         novelMargin: [8, 120],
         novelIndent: "bool",
         novelDim: [0, 0.8],
+        novelTapPages: "bool",
+        novelVolumeKeys: "bool",
+        novelLandscape: "bool",
+        novelAutoScrollSpeed: [0, 10],
+        novelTitleLine: "bool",
+        novelUnitLine: "bool",
         novelContinuous: "bool"
     })
     function isBlockedKey(k) { return k === "__proto__" || k === "constructor" || k === "prototype" }
@@ -94,6 +124,8 @@ QtObject {
                 if (typeof v === "boolean") out[k] = v
             } else if (rule === "boolOrControls") {
                 if (typeof v === "boolean" || v === "controls") out[k] = v
+            } else if (rule === "hex") {
+                if (typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v.trim())) out[k] = v.trim()
             } else if (Array.isArray(rule) && typeof rule[0] === "string") {
                 if (typeof v !== "string") continue
                 const s = cleanText(v, 32)

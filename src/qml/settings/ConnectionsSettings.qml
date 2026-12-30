@@ -208,7 +208,7 @@ SettingsPane {
             model: pane.positionChoices
             SettingRow {
                 required property var modelData
-                iconName: "git-branch"
+                iconName: "link-2"
                 title: (modelData.title || qsTr("Series")) + (modelData.unit ? " · " + modelData.unit : "")
                 description: qsTr("Previous %1% · Synced %2%")
                     .arg(Math.round((modelData.before || 0) * 100))

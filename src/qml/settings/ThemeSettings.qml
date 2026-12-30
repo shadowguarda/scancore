@@ -264,7 +264,7 @@ SettingsPane {
         visible: Theme.glass
         title: qsTr("Glass")
         SettingRow {
-            iconName: "sliders"
+            iconName: "sliders-horizontal"
             title: qsTr("Blur intensity")
             wide: Theme.compact
             Flow {

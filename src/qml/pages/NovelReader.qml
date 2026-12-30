@@ -1307,7 +1307,7 @@ Rectangle {
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: 2
                 IconButton {
-                    iconName: "chevrons-left"
+                    iconName: "skip-back"
                     iconColor: reader.look.text
                     enabled: reader.index > 0
                     tip: qsTr("Previous chapter")
@@ -1332,7 +1332,7 @@ Rectangle {
                     onClicked: ReadAloud.skip(1)
                 }
                 IconButton {
-                    iconName: "chevrons-right"
+                    iconName: "skip-forward"
                     iconColor: reader.look.text
                     enabled: reader.index + 1 < reader.chapters.length
                     tip: qsTr("Next chapter")

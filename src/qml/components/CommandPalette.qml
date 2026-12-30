@@ -167,14 +167,14 @@ Popup {
                 { icon: "refresh-cw", label: qsTr("Check the library for new chapters"), run: () => checkLibrary() },
                 { icon: "refresh-cw", label: qsTr("Refresh sources"), detail: qsTr("Extensions & catalogues"), run: () => refreshAllSources() },
                 { icon: "puzzle", label: qsTr("Extensions"), run: () => Router.openExtensions() },
-                { icon: "stethoscope", label: qsTr("Diagnostics"), run: () => Router.openExtensionsDiagnostics() },
-                { icon: "heart-pulse", label: qsTr("Library health"), run: () => Router.openLibraryCare() },
+                { icon: "activity", label: qsTr("Diagnostics"), run: () => Router.openExtensionsDiagnostics() },
+                { icon: "heart", label: qsTr("Library health"), run: () => Router.openLibraryCare() },
                 { icon: "sparkles", label: qsTr("Your year / Wrapped"), run: () => Router.openWrapped(new Date().getFullYear()) },
                 { icon: "refresh-cw", label: qsTr("Check extension updates"), run: () => { extTask = Extensions.refreshRepositories(); Router.toast(qsTr("Checking extension updates…")) } },
                 { icon: "house", label: qsTr("Home settings"), run: () => Router.openSettings("home") },
                 { icon: "palette", label: qsTr("Theme settings"), run: () => Router.openSettings("theme") },
                 { icon: "trash", label: qsTr("Clear image cache"), run: () => { App.clearCache(); Router.toast(qsTr("Image cache cleared")) } },
-                { icon: "clipboard", label: qsTr("Copy diagnostics report"), run: () => { App.copy(App.sanitizeDiagnostics(App.diagnostics())); Router.toast(qsTr("Diagnostics report copied")) } },
+                { icon: "copy", label: qsTr("Copy diagnostics report"), run: () => { App.copy(App.sanitizeDiagnostics(App.diagnostics())); Router.toast(qsTr("Diagnostics report copied")) } },
                 { icon: "venetian-mask", label: App.settings.incognito === true ? qsTr("Turn incognito off") : qsTr("Turn incognito on"),
                   run: () => Router.setIncognito(App.settings.incognito !== true) }
             ]

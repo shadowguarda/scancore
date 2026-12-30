@@ -235,7 +235,7 @@ SettingsPane {
             Toggle { checked: App.settings.novelVolumeKeys === true; onToggled: App.setSetting("novelVolumeKeys", checked) }
         }
         SettingRow {
-            iconName: "highlighter"
+            iconName: "sparkles"
             title: qsTr("Highlight text while reading aloud")
             Toggle { checked: App.settings.ttsHighlight !== false; onToggled: App.setSetting("ttsHighlight", checked) }
         }
